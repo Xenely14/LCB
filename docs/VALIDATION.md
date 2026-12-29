@@ -65,6 +65,12 @@ The [C frontend](../examples/embedding/frontend.c) produced byte-identical execu
 
 The two [CPU renderers](../examples/README.md#cpu-rendering) produced identical uncompressed scanlines on Windows x64 and Linux ARM64 at both optimization levels. PNG file sizes can differ between zlib builds. For each optimization level, the closure example observed 8,000 allocations, 8,000 destructor calls and no live objects after 12,000 calls. The static and dynamic raylib programs each rendered distinct frames on Windows x64.
 
+## Interactive examples
+
+The [vortex, maze and sand demos](../examples/README.md#interactive-examples) each linked as a shared library for all 13 targets at both optimization levels. The three recorded sequences contain 84 frames each. Windows x64 and Linux ARM64 produced matching RGB buffers for both optimization levels. Decoding the README GIFs reproduced every frame.
+
+The checks also compared maze distances against a reference breadth-first search, counted grains before and after each sand step and verified that an isolated vortex preserved the distance of each particle from its center.
+
 ## Reproduce the checks
 
 Build [LCB](../README.md#quick-start) and use the repository root as the working directory. Pass only targets your host can execute to `cross.sh`. With no arguments it still builds every target.

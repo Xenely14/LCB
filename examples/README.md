@@ -2,6 +2,50 @@
 
 Build [LCB](../README.md#build-from-source) or copy a [prebuilt driver](../README.md#prebuilt-binaries) into the repository as `build/lcb` or `build/lcb.exe`. Run these commands from the repository root with Python 3.9 or later (`python3` on most Unix hosts). The [demo driver](demo.py) uses the standard library. The [raylib cube](raylib) has its own Windows build script.
 
+## Interactive examples
+
+Run one command at a time with Python 3.9+ and Tk. The [driver](demo.py) builds a shared library for the host at `-O1`. The [window](live.py) uses `ctypes` to share arrays with that library. Press **Space** to pause or continue, **R** to restart and **Esc** to close.
+
+### Particle vortices
+
+[![Two clouds of particles mixing](../docs/assets/vortex.gif)](vortex/step.ir)
+
+```sh
+python examples/demo.py vortex
+```
+
+Drag to move the centers. The [native step](vortex/step.ir) rotates 1,100 points around a center. Each point turns more slowly farther from the center. Applying the same step around a second center mixes the two clouds. Python fades the trails between frames.
+
+### Shortest path
+
+[![Wavefront search in a maze](../docs/assets/maze.gif)](maze/flood.ir)
+
+```sh
+python examples/demo.py maze
+```
+
+Click or drag to choose the red destination. The [breadth-first search](maze/flood.ir) fills an integer grid using a queue supplied by the host. A wall is `-1`, an unvisited cell is `0` and the starting cell is `1`. The host animates the distances in teal. Following decreasing values from the goal traces a shortest route in gold. Changing the goal reuses the same distance grid.
+
+### Falling sand
+
+[![Colored sand settling around rocks](../docs/assets/sand.gif)](sand/step.ir)
+
+```sh
+python examples/demo.py sand
+```
+
+Hold the mouse button to pour sand at the pointer. Release it to restore the three streams. The [simulation](sand/step.ir) updates a byte per cell from bottom to top. A grain moves down if it can, then tries the two diagonals in a varying order. The bottom-up traversal keeps a grain from moving twice in one step.
+
+### Record a GIF
+
+With FFmpeg on `PATH`, add `--gif` to any of the three commands to record 84 frames to `build/` without opening a window. This mode does not need Tk or a display. The optional `FFMPEG` environment variable selects a specific executable.
+
+```sh
+python examples/demo.py vortex --gif
+python examples/demo.py maze --gif
+python examples/demo.py sand --gif
+```
+
 ## CPU rendering
 
 ```sh

@@ -71,16 +71,27 @@ def portable(host):
 
 
 def main():
+    from live import SCENES, play
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("example", choices=["portable", "atomic", "ownership", "mandelbrot", "raytrace"])
+    parser.add_argument("example", choices=[*SCENES, "portable", "atomic", "ownership", "mandelbrot", "raytrace"])
     parser.add_argument("--run", metavar="TARGET", help="run portable outputs matching the OS and Python ABI")
     parser.add_argument("--bench", action="store_true", help="compare -O0 and -O1 on a CPU renderer")
+    parser.add_argument("--gif", action="store_true", help="record a live example to build/ with FFmpeg")
     args = parser.parse_args()
+    if args.gif and args.example not in SCENES:
+        parser.error("--gif needs a live example")
     if args.bench and args.example not in ("mandelbrot", "raytrace"):
         parser.error("--bench needs a CPU renderer")
     if args.run and args.example != "portable":
         parser.error("--run is only valid for portable")
-    if args.example == "portable":
+    if not LCB.is_file():
+        parser.error(f"Build LCB first or put the prebuilt compiler in build/{LCB.name}")
+    if args.example in SCENES:
+        source_name, _ = SCENES[args.example]
+        module = library(args.example, source_name)
+        play(args.example, module, BUILD / (args.example + ".gif") if args.gif else None)
+    elif args.example == "portable":
         portable(args.run)
     elif args.example == "atomic":
         from atomic.counter import check

@@ -1,0 +1,44 @@
+# Advect a cloud of tracers around one vortex. The angular speed drops
+# with distance. A half-angle rotation preserves the radius of each orbit.
+type :Point = struct { f64, f64 }
+
+export fn $step(ptr %points, isize %count, f64 %cx, f64 %cy, f64 %strength) {
+@entry:
+    %i = copy isize 0
+    jmp @test
+@test:
+    %more = ult isize %i, %count
+    br %more, @rotate, @done
+@rotate:
+    %p = elemptr :Point %points, %i
+    %q = fieldptr :Point %p, 1
+    %x = load f64 %p
+    %y = load f64 %q
+    %dx = fsub f64 %x, %cx
+    %dy = fsub f64 %y, %cy
+    %xx = fmul f64 %dx, %dx
+    %yy = fmul f64 %dy, %dy
+    %radius2 = fadd f64 %xx, %yy
+    %softened = fadd f64 %radius2, 256.0
+    %t = fdiv f64 %strength, %softened
+    %tt = fmul f64 %t, %t
+    %den = fadd f64 1.0, %tt
+    %num = fsub f64 1.0, %tt
+    %twice = fadd f64 %t, %t
+    %cos = fdiv f64 %num, %den
+    %sin = fdiv f64 %twice, %den
+    %a = fmul f64 %cos, %dx
+    %b = fmul f64 %sin, %dy
+    %c = fmul f64 %sin, %dx
+    %d = fmul f64 %cos, %dy
+    %u = fsub f64 %a, %b
+    %v = fadd f64 %c, %d
+    %x = fadd f64 %cx, %u
+    %y = fadd f64 %cy, %v
+    store f64 %x, %p
+    store f64 %y, %q
+    %i = add isize %i, 1
+    jmp @test
+@done:
+    ret
+}

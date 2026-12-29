@@ -1,0 +1,51 @@
+# Breadth-first search. Walls (including the outer ring) are -1. Open cells
+# start at 0. Each gets its distance from the source plus one, exactly once.
+# The caller supplies one i32 queue slot per cell and an open starting cell.
+export fn i32 $flood(ptr %grid, ptr %queue, i32 %width, i32 %start) {
+@entry:
+    %index = zext i32 %start to isize
+    %cell = elemptr i32 %grid, %index
+    store i32 1, %cell
+    store i32 %start, %queue
+    %head = copy isize 0
+    %tail = copy isize 1
+    jmp @pop
+@pop:
+    %slot = elemptr i32 %queue, %head
+    %center = load i32 %slot
+    %index = zext i32 %center to isize
+    %cell = elemptr i32 %grid, %index
+    %distance = load i32 %cell
+    %next = add i32 %distance, 1
+    %direction = copy i32 0
+    jmp @neighbor
+@neighbor:
+    %across = ult i32 %direction, 2
+    %stride = select i32 %across, 1, %width
+    %sign = and i32 %direction, 1
+    %forward = ne i32 %sign, 0
+    %left = sub i32 %center, %stride
+    %right = add i32 %center, %stride
+    %target = select i32 %forward, %right, %left
+    %index = zext i32 %target to isize
+    %cell = elemptr i32 %grid, %index
+    %value = load i32 %cell
+    %open = eq i32 %value, 0
+    br %open, @push, @advance
+@push:
+    store i32 %next, %cell
+    %slot = elemptr i32 %queue, %tail
+    store i32 %target, %slot
+    %tail = add isize %tail, 1
+    jmp @advance
+@advance:
+    %direction = add i32 %direction, 1
+    %more = ult i32 %direction, 4
+    br %more, @neighbor, @check
+@check:
+    %head = add isize %head, 1
+    %pending = ult isize %head, %tail
+    br %pending, @pop, @done
+@done:
+    ret %distance
+}

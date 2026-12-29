@@ -1,0 +1,45 @@
+# Each byte is air (0), fixed rock (1) or a grain (2 and up).
+# Keep a solid border. Visit rows from the bottom so a grain moves only once.
+export fn $step(ptr %grid, isize %width, isize %height, i32 %seed) {
+@entry:
+    %rows = sub isize %height, 1
+    %i = mul isize %rows, %width
+    jmp @scan
+@scan:
+    %i = sub isize %i, 1
+    %here = ptradd %grid, %i
+    %grain = load i8 %here
+    %mobile = ugt i8 %grain, 1
+    br %mobile, @fall, @next
+@fall:
+    %below = ptradd %here, %width
+    %dest = copy ptr %below
+    %cell = load i8 %dest
+    %empty = eq i8 %cell, 0
+    br %empty, @move, @slide
+@slide:
+    # Vary which diagonal gets first choice when both are open.
+    %seed = mul i32 %seed, 1664525
+    %seed = add i32 %seed, 1013904223
+    %left = slt i32 %seed, 0
+    %dx = select isize %left, -1, 1
+    %dest = ptradd %below, %dx
+    %cell = load i8 %dest
+    %empty = eq i8 %cell, 0
+    br %empty, @move, @other
+@other:
+    %dx = sub isize 0, %dx
+    %dest = ptradd %below, %dx
+    %cell = load i8 %dest
+    %empty = eq i8 %cell, 0
+    br %empty, @move, @next
+@move:
+    store i8 %grain, %dest
+    store i8 0, %here
+    jmp @next
+@next:
+    %more = ugt isize %i, %width
+    br %more, @scan, @done
+@done:
+    ret
+}

@@ -2,15 +2,27 @@
 
 **A small, fast, optimizing compiler backend with a built-in cross-platform linker, written in C11.**
 
-[Download](#prebuilt-binaries) · [Capabilities](#capabilities) · [Quick start](#quick-start) · [Examples](examples/README.md) · [Targets](#targets) · [Benchmarks](#benchmarks) · [Test results](docs/VALIDATION.md) · [IR reference](docs/IR.md) · [C API](src/backend.h)
+[Download](#prebuilt-binaries) · [Capabilities](#capabilities) · [Quick start](#quick-start) · [Live examples](#live-examples) · [Targets](#targets) · [Benchmarks](#benchmarks) · [Test results](docs/VALIDATION.md) · [IR reference](docs/IR.md) · [C API](src/backend.h)
 
 LCB turns typed intermediate representation into native code. Feed it a text file or construct a module through the [C builder](src/build.h). One build of LCB can produce objects, archives, executables and shared libraries for **13 targets**.
 
+## Live examples
+
 <table>
   <tr>
-    <th width="33%"><a href="examples/raytrace/render.ir">CPU ray tracer</a></th>
-    <th width="33%"><a href="examples/mandelbrot/render.ir">Mandelbrot set</a></th>
-    <th width="33%"><a href="examples/raylib">raylib cube</a></th>
+    <th width="33%"><a href="examples/vortex/step.ir">Particle vortices</a></th>
+    <th width="33%"><a href="examples/maze/flood.ir">Shortest path</a></th>
+    <th width="33%"><a href="examples/sand/step.ir">Falling sand</a></th>
+  </tr>
+  <tr>
+    <td><a href="examples/README.md#particle-vortices"><img alt="Cyan and gold particles circulating in two interacting vortices" src="docs/assets/vortex.gif"></a></td>
+    <td><a href="examples/README.md#shortest-path"><img alt="A teal wave explores a maze and traces a shortest path in gold" src="docs/assets/maze.gif"></a></td>
+    <td><a href="examples/README.md#falling-sand"><img alt="Three streams of colored sand flow around obstacles and form layers" src="docs/assets/sand.gif"></a></td>
+  </tr>
+  <tr>
+    <th><a href="examples/raytrace/render.ir">CPU ray tracer</a></th>
+    <th><a href="examples/mandelbrot/render.ir">Mandelbrot set</a></th>
+    <th><a href="examples/raylib">raylib cube</a></th>
   </tr>
   <tr>
     <td><a href="docs/assets/raytrace.png"><img alt="Four reflective spheres on a tiled floor" src="docs/assets/raytrace.png"></a></td>
@@ -19,7 +31,77 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
   </tr>
 </table>
 
-The [ray tracer](examples/README.md#cpu-rendering) computes reflections and soft shadows. The fractal renderer uses double precision arithmetic. Both produce the entire image in IR, with Python handling the PNG file. The [raylib example](examples/raylib) links the same scene twice, once against a static library and once against a DLL.
+The first row shows recordings of three interactive programs. LCB compiles each IR file into a native shared library. A [Python host](examples/live.py) passes it arrays of particles or cells, draws the results and handles the mouse.
+
+[Build LCB](#build-from-source) or place a [prebuilt compiler](#prebuilt-binaries) in `build/`. Run any of these commands from the repository root with Python 3.9+ and Tk.
+
+```sh
+python examples/demo.py vortex
+python examples/demo.py maze
+python examples/demo.py sand
+```
+
+**Drag** to move the vortices, pick a destination or pour sand. **Space** pauses, **R** resets and **Esc** closes the window. [Record a GIF without a display](examples/README.md#record-a-gif).
+
+<details>
+<summary>Render the two still images or build both Windows versions of the cube</summary>
+
+The [ray tracer](examples/raytrace/render.ir) computes reflections and soft shadows. The [fractal renderer](examples/mandelbrot/render.ir) uses double precision. Both write a 1280 × 720 image under `build/`.
+
+```sh
+python examples/demo.py raytrace
+python examples/demo.py mandelbrot
+```
+
+On Windows x64, the [raylib example](examples/raylib) links the same scene against a static library and a DLL. The build script needs MSVC and the Windows SDK.
+
+```powershell
+.\examples\raylib\build.ps1
+.\examples\raylib\build\cube-static.exe
+.\examples\raylib\build\cube-dynamic.exe
+```
+
+</details>
+
+## One function on three CPUs
+
+[This function](examples/codegen/mix.ir) returns `x * y + bias`. On ARM64 the two arithmetic operations fit in one instruction.
+
+```llvm
+export fn i32 $mix(i32 %x, i32 %y, i32 %bias) {
+@entry:
+    %product = mul i32 %x, %y
+    %result = add i32 %product, %bias
+    ret %result
+}
+```
+
+| Target | Arithmetic from `-O1` |
+| --- | --- |
+| `aarch64-linux` | `madd w0, w0, w1, w2` |
+| `x86_64-windows` | `imull %edx, %eax`<br>`addl %r8d, %eax` |
+| `riscv64-linux` | `mulw x5, x10, x11`<br>`addw x5, x5, x12` |
+
+<details>
+<summary>Print the full assembly or call the function from Python</summary>
+
+Change the target to inspect register choices, stack setup and return instructions.
+
+```sh
+./build/lcb --target aarch64-linux -O1 examples/codegen/mix.ir
+./build/lcb --target x86_64-windows -O1 examples/codegen/mix.ir
+./build/lcb --target riscv64-linux -O1 examples/codegen/mix.ir
+```
+
+The [portable example](examples/README.md#cross-compilation) puts `mix` into a static archive and a shared library. On Windows x64 with 64-bit Python, try
+
+```powershell
+python examples/demo.py portable --run x86_64-windows
+```
+
+On Linux x64, use `python3 examples/demo.py portable --run x86_64-linux`. The executable calls `mix(6, 7, 0)`. Python loads the shared library and calls `mix(5, 8, 2)`. Both return **42**.
+
+</details>
 
 ## Capabilities
 
@@ -34,6 +116,8 @@ The [ray tracer](examples/README.md#cpu-rendering) computes reflections and soft
 | Linking | Build static archives, executables and shared libraries with the built-in linker. Combine IR, objects and libraries in one link. Use `--sysroot` for target files. |
 
 ## More examples
+
+[Browse all examples and commands](examples/README.md)
 
 - [Embed LCB in a C frontend](examples/README.md#embedding-lcb-in-c). Build a function and write an executable without creating an IR file or an object file.
 - [Share a counter across four threads](examples/README.md#atomic-counter). Load a native library and check a million atomic increments at both optimization levels.
