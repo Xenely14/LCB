@@ -55,6 +55,13 @@ the call slot when no arguments need copies. Otherwise only the prefix
 moves. Each cloned block reserves one extra instruction if a return must
 copy its value.
 
+A callee can reuse its stack storage across calls. After inlining, SSA
+construction and scalar promotion, the optimizer moves
+each surviving slot into the caller's entry block. This lets a call in a
+loop reuse its storage. Allocations written in a loop retain their distinct
+addresses. See the [stack reuse test](../tests/run/inline_frame.ir) and the
+[dynamic allocation test](../tests/run/dynamic_alloca.ir).
+
 The verifier and optimizer share `ir_predecessors`. The verifier checks
 all blocks, including unreachable ones, and only needs the table for phis.
 The optimizer requests reachable blocks in reverse postorder. When a chain

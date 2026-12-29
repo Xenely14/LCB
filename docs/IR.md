@@ -174,6 +174,8 @@ memmove %dst, %src, %len
 memset %dst, 0, %len
 ```
 
+- `alloca` reserves storage until the function returns. Each execution inside a loop creates a distinct allocation. To reuse storage across iterations, allocate it in the entry block.
+- The inliner accepts constant-size entry allocations. A variable count or an allocation outside the entry block requires a separate call frame.
 - `volatile`: every access happens exactly once. Such accesses are not removed, merged or reordered with each other. It is neither atomicity nor a memory barrier. Only aligned accesses up to 64 bits are guaranteed to be a single instruction.
 - Any pointer may read any type: there are no strict aliasing rules.
 

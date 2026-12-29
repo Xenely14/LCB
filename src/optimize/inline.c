@@ -128,9 +128,10 @@ static void summarize_function(CallGraph *graph, uint32_t symbol_index, IrError 
             IrOperand *operand;
 
             info->returns += instruction->opcode == IR_OP_RET && instruction->first;
+            /* Outside the entry block, even a fixed count can create a new slot per iteration. */
             blocked |= instruction->opcode == IR_OP_VASTART ||
-                       (instruction->opcode == IR_OP_ALLOCA && instruction->first &&
-                        !ir_is_constant(instruction->first));
+                       (instruction->opcode == IR_OP_ALLOCA &&
+                        (block || (instruction->first && !ir_is_constant(instruction->first))));
             if (callee) {
                 const InlineInfo *target = &graph->info[callee - graph->module->symbols.data];
                 if (target->eligible) {
@@ -185,6 +186,10 @@ static void copy_instruction(IrModule *module, IrFunction *caller, IrBlock *targ
 
     copy.result = remap_operand(source->result, local_shift);
     switch (source->opcode) {
+    case IR_OP_ALLOCA:
+        /* Only constant-size entry allocations pass the eligibility check. */
+        copy.flags |= IR_FLAG_INLINE_SLOT;
+        break;
     case IR_OP_RET:
         if (call->result && source->first)
             emit_copy(arena, caller, target, call->result, remap_operand(source->first, local_shift), source->line);

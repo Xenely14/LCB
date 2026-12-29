@@ -7,6 +7,15 @@
 /* Marks an instruction as deleted until ir_sweep() takes it out of its block. */
 #define IR_OP_REMOVED IR_OP_COUNT
 
+/* An inlined entry alloca belongs to the caller's fixed frame. */
+#define IR_FLAG_INLINE_SLOT 16u
+
+static inline void ir_insert_before_terminator(Arena *arena, IrBlock *target, IrInstruction item) {
+    IrInstruction last = *ir_terminator(target);
+    *ir_terminator(target) = item;
+    VECTOR_PUSH(arena, target->instructions, last);
+}
+
 void ir_sweep(IrFunction *function);
 
 /* The definition table remains valid while a pass marks instructions removed

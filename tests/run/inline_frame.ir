@@ -1,0 +1,32 @@
+# Output:
+
+# Inlining must reuse the callee's frame on successive calls. Each call
+# uses 512 bytes, but 32768 calls must not consume 16 MiB of stack.
+fn i32 $use_slot(i32 %value) inline {
+@entry:
+  %slot = alloca i32, 128 align 32
+  %end = elemptr i32 %slot, 127
+  store volatile i32 %value, %end
+  %result = load volatile i32 %end
+  ret %result
+}
+
+fn i32 $walk() inline {
+@entry:
+  %index = copy i32 0
+  jmp @loop
+@loop:
+  %next = add i32 %index, 1
+  %index = call i32 $use_slot(i32 %next)
+  %more = ult i32 %index, 32768
+  br %more, @loop, @done
+@done:
+  %status = sub i32 %index, 32768
+  ret %status
+}
+
+export fn i32 $main() {
+@entry:
+  %status = call i32 $walk()
+  ret %status
+}

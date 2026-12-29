@@ -485,7 +485,18 @@ static uint32_t *remove_dead(Optimizer *optimizer) {
     for (block = 0; block < function->blocks.length; block++)
         for (index = 0; index < function->blocks.data[block].instructions.length; index++) {
             IrInstruction *instruction = &function->blocks.data[block].instructions.data[index];
-            if (!live[instruction->result] && !has_effect(instruction)) instruction->opcode = IR_OP_REMOVED;
+            if (!live[instruction->result] && !has_effect(instruction)) {
+                instruction->opcode = IR_OP_REMOVED;
+            } else if (instruction->opcode == IR_OP_ALLOCA && (instruction->flags & IR_FLAG_INLINE_SLOT)) {
+                /* After SSA and promotion, each surviving slot has a unique
+                 * result. Reserve it once, even if the call was in a loop. */
+                instruction->flags = 0;
+                if (block) {
+                    ir_insert_before_terminator(&optimizer->module->arena, &function->blocks.data[0],
+                                                *instruction);
+                    instruction->opcode = IR_OP_REMOVED;
+                }
+            }
         }
     ir_sweep(function);
     return live;

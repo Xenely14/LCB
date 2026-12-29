@@ -187,6 +187,11 @@ run_program() {
 for target in "$@"; do
     run_program "$dir/$target/program.exe" "$target"
     "$dir/$target-divide.exe"
+    for opt in -O0 -O1; do
+        build/lcb --target "$target" "$opt" --link --standalone \
+            "$(dirname "$0")/run/inline_frame.ir" -o "$dir/$target-frame.exe"
+        "$dir/$target-frame.exe"
+    done
     run_program "$dir/$target-reachable.exe" "$target callback"
     case $target in x86_32-*) "$dir/$target-wide_float.exe"; "$dir/$target-wide_moves.exe" ;; esac
     case $target in

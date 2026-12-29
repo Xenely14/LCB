@@ -56,13 +56,6 @@ static bool is_latch(const Licm *licm, uint32_t header, uint32_t predecessor) {
            licm->tout[predecessor] <= licm->tout[header];
 }
 
-/* Moves instruction to the end of target, right before its terminator. */
-static void move_to(Arena *arena, IrBlock *target, IrInstruction instruction) {
-    IrInstruction last = *ir_terminator(target);
-    target->instructions.data[target->instructions.length - 1] = instruction;
-    VECTOR_PUSH(arena, target->instructions, last);
-}
-
 static int compare_position(const void *a, const void *b) {
     uint32_t left = *(const uint32_t *)a, right = *(const uint32_t *)b;
     return (left > right) - (left < right);
@@ -139,7 +132,7 @@ static bool scan_hoistable(Licm *licm, bool dry_run, uint32_t preheader) {
             if (!available) continue;
             if (dry_run) return true;
             licm->defined_in_loop[instruction->result] = 0; /* now defined at the preheader */
-            move_to(&licm->module->arena, &function->blocks.data[preheader], *instruction);
+            ir_insert_before_terminator(&licm->module->arena, &function->blocks.data[preheader], *instruction);
             instruction->opcode = IR_OP_REMOVED;
             changed = true;
         }
