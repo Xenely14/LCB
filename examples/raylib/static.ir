@@ -1,0 +1,2 @@
+export data ptr $cube_title = c"LCB Cube - Static"
+export data ptr $raylib_mode = c"LCB  /  raylib  /  static"

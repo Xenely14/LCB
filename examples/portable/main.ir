@@ -1,0 +1,7 @@
+extern fn i32 $mix(i32, i32, i32)
+
+export fn i32 $main() {
+@entry:
+    %answer = call i32 $mix(i32 6, i32 7, i32 0)
+    ret %answer
+}

@@ -1,0 +1,6 @@
+export fn i32 $mix(i32 %x, i32 %y, i32 %bias) {
+@entry:
+    %product = mul i32 %x, %y
+    %result = add i32 %product, %bias
+    ret %result
+}

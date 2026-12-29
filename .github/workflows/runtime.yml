@@ -31,6 +31,8 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           make -j2
       - run: make test-cross
+      - run: python3 examples/demo.py portable --run "$TEST_TARGET"
+      - run: python3 examples/demo.py ownership
       - run: make ${{ matrix.tests }} test-atomics
       - run: python3 tests/integer_widths.py "$TEST_TARGET"
       - name: Run 32-bit programs and RISC-V Linux under QEMU
@@ -72,6 +74,11 @@ jobs:
           exit $LASTEXITCODE
       - shell: bash
         run: sh tests/cross.sh ${{ matrix.target }}
+      - name: Load the native DLL with matching Python
+        if: matrix.arch == 'amd64'
+        run: |
+          python examples/demo.py portable --run x86_64-windows
+          python examples/demo.py ownership
       - run: python tests/integer_widths.py ${{ matrix.target }}
       - name: Run MSVC and GNU Win32 programs under WOW64
         if: matrix.arch == 'amd64'

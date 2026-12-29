@@ -1,80 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1248" height="252" viewBox="0 0 1248 252" role="img" aria-labelledby="name description">
+<svg xmlns="http://www.w3.org/2000/svg" width="912" height="184" viewBox="0 0 912 184" role="img" aria-labelledby="name description">
   <title id="name">LCB — Lightweight Compiler Backend</title>
-  <desc id="description">An exploded view of three compiler layers connected by circuit traces.</desc>
-  <defs>
-    <linearGradient id="background" x2="1" y2=".3">
-      <stop stop-color="#081120"/><stop offset="1" stop-color="#0e233c"/>
-    </linearGradient>
-    <radialGradient id="light">
-      <stop stop-color="#0b81ad" stop-opacity=".35"/><stop offset="1" stop-color="#0b81ad" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="top" x1="0" x2=".95" y1="0" y2=".9">
-      <stop stop-color="#c5fff0"/><stop offset=".58" stop-color="#69e9d8"/><stop offset="1" stop-color="#29bfc5"/>
-    </linearGradient>
-    <linearGradient id="middle" x1="0" x2=".82" y1=".1" y2=".9">
-      <stop stop-color="#3bd3e3"/><stop offset="1" stop-color="#1478c0"/>
-    </linearGradient>
-    <linearGradient id="bottom" x1=".2" x2="1" y1="0" y2=".8">
-      <stop stop-color="#389bf2"/><stop offset="1" stop-color="#2a4bb8"/>
-    </linearGradient>
-    <linearGradient id="fade">
-      <stop offset=".31" stop-color="white" stop-opacity="0"/><stop offset=".76" stop-color="white"/>
-    </linearGradient>
-    <mask id="grid"><rect width="1248" height="252" fill="url(#fade)"/></mask>
-    <pattern id="lines" width="80" height="40" patternUnits="userSpaceOnUse" x="14" y="12">
-      <path d="M0 0 80 40M0 40 80 0" fill="none" stroke="#255273" stroke-width=".8"/>
-    </pattern>
-    <clipPath id="frame"><rect width="1248" height="252" rx="18"/></clipPath>
-    <g id="pins" fill="#9ef8ef">
-      <path d="M0 0v7l4 2V2zm10 5v7l4 2V7zm10 5v7l4 2v-7zm10 5v7l4 2v-7z"/>
+  <desc id="description">A peregrine falcon alongside LCB's executable formats and operating systems.</desc>
+  <g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+    <rect x=".5" y=".5" width="911" height="183" rx="10" stroke="#dce4e1" fill="#fff"/>
+    <g transform="translate(20 15) scale(1.11)">
+    <g fill="#102c2b">
+      <path d="M3 92Q4 54 33 32Q20 35 7 31C28 30 39 19 58 16Q35 22 17 18C38 18 49 6 72 6C97 6 129 18 126 32Q121 30 116 37Q110 45 98 47Q121 48 125 41Q128 38 127 34Q146 44 134 63Q134 57 132 55L117 53Q99 63 101 83Q103 98 99 108Q97 94 94 89Q84 65 116 52C105 46 78 57 77 70Q67 54 79 45Q55 43 45 62Q57 64 65 73Q39 62 15 82Q21 71 33 58Q13 69 3 92Z"/>
+      <path d="M17 132Q22 91 61 82Q79 80 97 101C71 89 41 106 17 132Z"/>
+      <path fill="#087768" d="M5 109C6 69 52 65 80 85C48 76 18 94 5 109Z"/>
+      <path fill="white" d="M71 19Q88 18 116 31Q111 32 103 28Q88 22 71 19ZM91 27L108 34Q105 41 98 39Q90 36 91 27Z"/>
+      <path d="M96 28L106 32Q102 39 97 35Q95 33 96 28ZM119 41Q122 35 124 39Q124 40 119 41Z"/>
     </g>
-    <path id="surface" d="M0 -59 118 0 0 59 -118 0Z" stroke-linejoin="round"/>
-  </defs>
-  <g clip-path="url(#frame)">
-    <rect width="1248" height="252" fill="url(#background)"/>
-    <ellipse cx="933" cy="144" rx="460" ry="242" fill="url(#light)"/>
-    <g mask="url(#grid)">
-      <rect width="1248" height="252" fill="url(#lines)" opacity=".55"/>
-      <g fill="none" stroke-linejoin="round">
-        <path stroke="#27609b" stroke-width="2" d="M461 280 690 165 730 185 894 103M520 -22 700 68 740 48 874 115M944 212 1054 267M1048 154 1134 111 1280 184M991 68 1107 10 1195 54 1303 0"/>
-        <path stroke="#36bcca" stroke-width="2" d="m640 5 114 57 42 -21 94 47M542 220 690 146 722 162 864 91M978 184 1086 130 1181 177 1261 137M974 117 1094 57 1150 85 1228 46"/>
-        <path stroke="#4582db" stroke-width="2" d="m540 16 117 59 44 -22 132 66M644 258 794 183 846 209 932 166M1079 277 998 236 1078 196 1114 214 1264 139"/>
-        <path stroke="#65e4db" stroke-width="1.8" d="m684 105 145 72M987 123 1198 18M980 172 1148 256"/>
-      </g>
-      <g fill="#7af6e5" stroke="#0f3952" stroke-width="3">
-        <circle cx="640" cy="5" r="5"/><circle cx="796" cy="41" r="5"/><circle cx="542" cy="220" r="5"/>
-        <circle cx="684" cy="105" r="5"/><circle cx="1198" cy="18" r="5"/><circle cx="1228" cy="46" r="5"/>
-        <circle cx="1181" cy="177" r="5"/><circle cx="846" cy="209" r="5"/>
-      </g>
     </g>
-    <g transform="translate(934 125)">
-      <use href="#surface" y="69" fill="#041127" opacity=".58"/>
-      <g transform="translate(0 39)">
-        <path fill="#1e3e87" d="M-118 0v15L0 74l118-59V0Z"/>
-        <path fill="#192d63" d="M0 59v15l118-59V0Z"/>
-        <use href="#surface" fill="url(#bottom)" stroke="#518fe2" stroke-width="2"/>
-        <use href="#pins" x="-98" y="15" opacity=".6"/>
-      </g>
-      <g transform="translate(0 -5)">
-        <path fill="#1676aa" d="M-118 0v15L0 74l118-59V0Z"/>
-        <path fill="#11487e" d="M0 59v15l118-59V0Z"/>
-        <use href="#surface" fill="url(#middle)" stroke="#64ddf0" stroke-width="2"/>
-        <use href="#pins" x="-98" y="15" opacity=".8"/>
-      </g>
-      <g transform="translate(0 -49)">
-        <path fill="#26b5b6" d="M-118 0v15L0 74l118-59V0Z"/>
-        <path fill="#187a98" d="M0 59v15l118-59V0Z"/>
-        <use href="#surface" fill="url(#top)" stroke="#acfff1" stroke-width="2"/>
-        <use href="#pins" x="-98" y="15"/>
-        <path d="m-26 -13 -26 13 26 13M26 -13 52 0 26 13M6 -19 -6 19" fill="none" stroke="#07465f" stroke-width="7" stroke-linejoin="round"/>
-      </g>
+    <text x="192" y="98" font-size="81" font-weight="700" fill="#102c2b" letter-spacing="-2.2">LCB</text>
+    <text x="196" y="134" font-size="21.5" fill="#304e49">Lightweight Compiler Backend</text>
+    <g fill="none" stroke="#78a29a" stroke-width="1.5">
+      <path d="M561 92h75M576 92c27 0 17-44 46-44h14M576 92c27 0 17 44 46 44h14"/>
+      <path d="M629 43l6 5-6 5M629 87l6 5-6 5M629 131l6 5-6 5"/>
     </g>
-    <g transform="translate(70 54)" fill="#f3f9ff">
-      <path d="M0 0h24v75h47v21H0Z"/>
-      <path d="M166 24 146 35Q139 19 124 19C89 19 89 77 124 77Q140 77 147 61L167 72Q155 98 124 98C58 98 58-2 124-2Q154-2 166 24Z"/>
-      <path fill-rule="evenodd" d="M181 0H224C260 0 266 35 246 46C271 54 266 96 226 96H181ZM204 18V38H222C238 38 238 18 222 18ZM204 56V78H224C242 78 242 56 224 56Z"/>
-      <path fill="#6ce7d7" d="M278 75h44v21h-44Z"/>
+    <g font-family="Cascadia Mono, Consolas, Menlo, monospace" font-size="19" font-weight="600" fill="#11413a">
+      <text x="523" y="99" fill="#087768" font-size="21">IR</text>
+      <text x="652" y="55">ELF</text>
+      <text x="652" y="99">PE</text>
+      <text x="652" y="143">Mach-O</text>
     </g>
-    <text x="71" y="201" fill="#daeaf8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-weight="500" font-size="32" letter-spacing=".15">Lightweight Compiler Backend</text>
+    <g fill="#4a6560" font-size="18">
+      <text x="756" y="54">Linux · BSD</text>
+      <text x="756" y="98">Windows</text>
+      <text x="756" y="142">macOS</text>
+    </g>
   </g>
 </svg>

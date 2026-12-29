@@ -1,0 +1,78 @@
+# Backend integration test. The IR explicitly performs every ownership change.
+type :Box = struct { i32, i32, ptr }
+type :Closure = struct { ptr, ptr }
+
+fn $retain(ptr %object) {
+@entry:
+  %old = atomic add i32 %object, 1, relaxed
+  ret
+}
+
+fn $release(ptr %object) {
+@entry:
+  %old = atomic sub i32 %object, 1, acqrel
+  %last = eq i32 %old, 1
+  br %last, @destroy, @done
+@destroy:
+  %field = fieldptr :Box %object, 2
+  %dispose = load ptr %field
+  call %dispose(ptr %object)
+  jmp @done
+@done:
+  ret
+}
+
+fn i32 $add(env %context, i32 %input) {
+@entry:
+  %field = fieldptr :Box %context, 1
+  %captured = load i32 %field
+  %answer = add i32 %captured, %input
+  ret %answer
+}
+
+fn :Closure $capture(ptr %allocate, ptr %dispose, i32 %value) noinline {
+@entry:
+  %closure = alloca :Closure
+  %object = call ptr %allocate(isize sizeof :Box)
+  %code = fieldptr :Closure %closure, 0
+  %env = fieldptr :Closure %closure, 1
+  store ptr $add, %code
+  store ptr %object, %env
+  %empty = eq ptr %object, null
+  br %empty, @done, @init
+@init:
+  atomic store i32 1, %object, relaxed
+  %payload = fieldptr :Box %object, 1
+  %drop = fieldptr :Box %object, 2
+  store i32 %value, %payload
+  store ptr %dispose, %drop
+  # The closure retains the object. The factory drops its local reference.
+  call $retain(ptr %object)
+  call $release(ptr %object)
+  jmp @done
+@done:
+  ret %closure
+}
+
+export fn i32 $probe(ptr %allocate, ptr %dispose, i32 %value, i32 %input, i32 %early) {
+@entry:
+  %closure = call :Closure $capture(ptr %allocate, ptr %dispose, i32 %value)
+  %env = fieldptr :Closure %closure, 1
+  %object = load ptr %env
+  %empty = eq ptr %object, null
+  br %empty, @failed, @check
+@failed:
+  ret -1
+@check:
+  %stop = ne i32 %early, 0
+  br %stop, @cancel, @invoke
+@cancel:
+  call $release(ptr %object)
+  ret -2
+@invoke:
+  %field = fieldptr :Closure %closure, 0
+  %code = load ptr %field
+  %answer = call i32 env %object %code(i32 %input)
+  call $release(ptr %object)
+  ret %answer
+}

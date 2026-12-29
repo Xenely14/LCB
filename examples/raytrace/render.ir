@@ -1,0 +1,379 @@
+# A small studio scene. Distances are in world units, colors in linear RGB.
+type :Ball = struct { f64, f64, f64, f64, [3 x f64], f64 }
+const [4 x :Ball] $scene = [
+  {  0.02, 1.22, -0.43, 1.22, [0.010, 0.66, 0.63], 0.25 },
+  { -2.05, 0.86,  0.46, 0.86, [0.51, 0.62, 0.77], 0.92 },
+  {  2.03, 0.82,  0.49, 0.82, [1.00, 0.21, 0.045], 0.19 },
+  {  0.86, 0.39,  1.47, 0.39, [0.85, 0.94, 1.00], 0.16 }
+]
+const [3 x f64] $horizon = [0.18, 0.38, 0.66]
+const [3 x f64] $sky = [0.003, 0.009, 0.027]
+const [3 x f64] $tile = [0.19, 0.28, 0.42]
+
+# Approximate sqrt for positive normal numbers. Halve the unbiased
+# exponent for a first estimate, then use three Newton steps.
+fn f64 $root(f64 %x) inline {
+@entry:
+  %bits = bitcast f64 %x to i64
+  %half = lshr i64 %bits, 1
+  %seed = add i64 %half, 2303591209400008704
+  %g = bitcast i64 %seed to f64
+  %a = fdiv f64 %x, %g
+  %b = fadd f64 %a, %g
+  %g = fmul f64 %b, 0.5
+  %c = fdiv f64 %x, %g
+  %d = fadd f64 %c, %g
+  %g = fmul f64 %d, 0.5
+  %e = fdiv f64 %x, %g
+  %f = fadd f64 %e, %g
+  %answer = fmul f64 %f, 0.5
+  ret %answer
+}
+
+fn f64 $saturate(f64 %x) inline {
+@entry:
+  %below = flt f64 %x, 0.0
+  %positive = select f64 %below, 0.0, %x
+  %above = fgt f64 %x, 1.0
+  %bounded = select f64 %above, 1.0, %positive
+  ret %bounded
+}
+
+fn f64 $dot(f64 %ax, f64 %ay, f64 %az, f64 %bx, f64 %by, f64 %bz) inline {
+@entry:
+  %x = fmul f64 %ax, %bx
+  %y = fmul f64 %ay, %by
+  %z = fmul f64 %az, %bz
+  %xy = fadd f64 %x, %y
+  %xyz = fadd f64 %xy, %z
+  ret %xyz
+}
+
+# The environment includes two rectangular studio lights.
+fn f64 $background(f64 %x, f64 %y, f64 %z, isize %channel) {
+@entry:
+  %base = elemptr f64 $sky, %channel
+  %dark = load f64 %base
+  %glow = elemptr f64 $horizon, %channel
+  %color = load f64 %glow
+  %height = fmul f64 %y, 13.0
+  %range = fadd f64 %height, 1.0
+  %falloff = fmul f64 %range, %range
+  %mist = fdiv f64 %color, %falloff
+  %sky = fadd f64 %dark, %mist
+  %side = flt f64 %x, -0.32
+  %high = fgt f64 %y, 0.57
+  %low = flt f64 %y, 0.78
+  %face = fgt f64 %z, 0.05
+  %up = and i1 %high, %low
+  %near = and i1 %side, %face
+  %key = and i1 %near, %up
+  %light = select f64 %key, 3.8, %sky
+  %right = fgt f64 %x, 0.47
+  %edge = flt f64 %x, 0.64
+  %top = fgt f64 %y, 0.12
+  %under = flt f64 %y, 0.81
+  %a = and i1 %right, %edge
+  %b = and i1 %top, %under
+  %right_light = and i1 %a, %b
+  %panel = and i1 %right_light, %face
+  %fill = select f64 %panel, 1.3, %light
+  ret %fill
+}
+
+# Test a normalized ray against each sphere. A null result means no hit.
+fn ptr $closest(f64 %ox, f64 %oy, f64 %oz, f64 %dx, f64 %dy, f64 %dz, ptr %distance) {
+@entry:
+  %best = copy ptr null
+  %limit = copy f64 10000.0
+  %i = copy isize 0
+  jmp @ball
+@ball:
+  %p = elemptr :Ball $scene, %i
+  %py = fieldptr :Ball %p, 1
+  %pz = fieldptr :Ball %p, 2
+  %pr = fieldptr :Ball %p, 3
+  %cx = load f64 %p
+  %cy = load f64 %py
+  %cz = load f64 %pz
+  %x = fsub f64 %cx, %ox
+  %y = fsub f64 %cy, %oy
+  %z = fsub f64 %cz, %oz
+  %b = call f64 $dot(f64 %x, f64 %y, f64 %z, f64 %dx, f64 %dy, f64 %dz)
+  %in_front = fgt f64 %b, 0.0
+  br %in_front, @test, @next
+@test:
+  %r = load f64 %pr
+  %r2 = fmul f64 %r, %r
+  %b2 = fmul f64 %b, %b
+  %d2 = call f64 $dot(f64 %x, f64 %y, f64 %z, f64 %x, f64 %y, f64 %z)
+  %perp = fsub f64 %d2, %b2
+  %disc = fsub f64 %r2, %perp
+  %hit = fgt f64 %disc, 0.0
+  br %hit, @candidate, @next
+@candidate:
+  %root = call f64 $root(f64 %disc)
+  %t = fsub f64 %b, %root
+  %valid = fgt f64 %t, 0.0001
+  %closer = flt f64 %t, %limit
+  %take = and i1 %valid, %closer
+  %limit = select f64 %take, %t, %limit
+  %best = select ptr %take, %p, %best
+  jmp @next
+@next:
+  %i = add isize %i, 1
+  %more = ult isize %i, 4
+  br %more, @ball, @done
+@done:
+  store f64 %limit, %distance
+  ret %best
+}
+
+# Approximate soft shadows and contact darkening on the floor.
+fn f64 $visibility(f64 %x, f64 %z) {
+@entry:
+  %i = copy isize 0
+  %light = copy f64 1.0
+  jmp @ball
+@ball:
+  %p = elemptr :Ball $scene, %i
+  %py = fieldptr :Ball %p, 1
+  %pz = fieldptr :Ball %p, 2
+  %cx = load f64 %p
+  %r = load f64 %py
+  %cz = load f64 %pz
+  %dx = fsub f64 %cx, %x
+  %dz = fsub f64 %cz, %z
+  %d2 = call f64 $dot(f64 %dx, f64 %r, f64 %dz, f64 %dx, f64 %r, f64 %dz)
+  %r2 = fmul f64 %r, %r
+  %ratio = fdiv f64 %r2, %d2
+  %blocked = fmul f64 %ratio, 0.96
+  %ambient = fsub f64 1.0, %blocked
+  %b = call f64 $dot(f64 %dx, f64 %r, f64 %dz, f64 -0.48, f64 0.8, f64 0.36)
+  %b2 = fmul f64 %b, %b
+  %distance = fsub f64 %d2, %b2
+  %edge = fdiv f64 %distance, %r2
+  %slope = fmul f64 %edge, 0.9
+  %penumbra = fsub f64 %slope, 0.35
+  %shadow = call f64 $saturate(f64 %penumbra)
+  %front = fgt f64 %b, 0.0
+  %lit = select f64 %front, %shadow, 1.0
+  %direct = fmul f64 %lit, 0.76
+  %illumination = fadd f64 %direct, 0.24
+  %both = fmul f64 %illumination, %ambient
+  %light = fmul f64 %light, %both
+  %i = add isize %i, 1
+  %more = ult isize %i, 4
+  br %more, @ball, @done
+@done:
+  ret %light
+}
+
+fn f64 $floor(f64 %x, f64 %z, isize %channel) {
+@entry:
+  %u = call f64 $dot(f64 %x, f64 %z, f64 1.0, f64 0.68, f64 0.21, f64 16384.0)
+  %v = call f64 $dot(f64 %z, f64 %x, f64 1.0, f64 0.68, f64 -0.21, f64 16384.0)
+  %ix = fptosi f64 %u to i32
+  %iz = fptosi f64 %v to i32
+  %parity = xor i32 %ix, %iz
+  %bit = trunc i32 %parity to i1
+  %factor = select f64 %bit, 0.25, 0.72
+  %p = elemptr f64 $tile, %channel
+  %color = load f64 %p
+  %shade = fmul f64 %factor, %color
+  ret %shade
+}
+
+# Trace one color channel. Each hit adds a diffuse term to the running
+# sum. The reflected ray carries the remaining weight to the next hit.
+fn f64 $trace(f64 %height, f64 %u, f64 %v, isize %channel, i32 %depth) {
+@entry:
+  %distance = alloca f64
+  %d2 = call f64 $dot(f64 %u, f64 %v, f64 1.0, f64 %u, f64 %v, f64 1.0)
+  %length = call f64 $root(f64 %d2)
+  %dx = fdiv f64 %u, %length
+  %dy = fdiv f64 %v, %length
+  %dz = fdiv f64 -1.0, %length
+  %ox = copy f64 0.0
+  %oy = copy f64 %height
+  %oz = copy f64 7.6
+  %weight = copy f64 1.0
+  %sum = copy f64 0.0
+  jmp @bounce
+@bounce:
+  %ball = call ptr $closest(f64 %ox, f64 %oy, f64 %oz, f64 %dx, f64 %dy, f64 %dz, ptr %distance)
+  %hit = ne ptr %ball, null
+  br %hit, @sphere, @miss
+@miss:
+  %down = flt f64 %dy, -0.0002
+  br %down, @ground, @sky
+@sky:
+  %back = call f64 $background(f64 %dx, f64 %dy, f64 %dz, isize %channel)
+  %contribution = fmul f64 %back, %weight
+  %color = fadd f64 %sum, %contribution
+  ret %color
+@ground:
+  %slope = fneg f64 %dy
+  %far = fdiv f64 %oy, %slope
+  %stepx = fmul f64 %far, %dx
+  %stepz = fmul f64 %far, %dz
+  %ox = fadd f64 %ox, %stepx
+  %oy = copy f64 0.0
+  %oz = fadd f64 %oz, %stepz
+  %nx = copy f64 0.0
+  %ny = copy f64 1.0
+  %nz = copy f64 0.0
+  %base = call f64 $floor(f64 %ox, f64 %oz, isize %channel)
+  %light = call f64 $visibility(f64 %ox, f64 %oz)
+  %weight = fmul f64 %weight, %light
+  %mirror = copy f64 0.09
+  jmp @shade
+@sphere:
+  %t = load f64 %distance
+  %tx = fmul f64 %t, %dx
+  %ty = fmul f64 %t, %dy
+  %tz = fmul f64 %t, %dz
+  %ox = fadd f64 %ox, %tx
+  %oy = fadd f64 %oy, %ty
+  %oz = fadd f64 %oz, %tz
+  %py = fieldptr :Ball %ball, 1
+  %pz = fieldptr :Ball %ball, 2
+  %pr = fieldptr :Ball %ball, 3
+  %rgb = fieldptr :Ball %ball, 4
+  %pm = fieldptr :Ball %ball, 5
+  %value = elemptr f64 %rgb, %channel
+  %cx = load f64 %ball
+  %cy = load f64 %py
+  %cz = load f64 %pz
+  %r = load f64 %pr
+  %bx = fsub f64 %ox, %cx
+  %by = fsub f64 %oy, %cy
+  %bz = fsub f64 %oz, %cz
+  %nx = fdiv f64 %bx, %r
+  %ny = fdiv f64 %by, %r
+  %nz = fdiv f64 %bz, %r
+  %base = load f64 %value
+  %mirror = load f64 %pm
+  jmp @shade
+@shade:
+  %angle = call f64 $dot(f64 %nx, f64 %ny, f64 %nz, f64 -0.48, f64 0.8, f64 0.36)
+  %positive = call f64 $saturate(f64 %angle)
+  %up = fmul f64 %ny, 0.10
+  %ambient = fadd f64 %up, 0.16
+  %diffuse = fadd f64 %ambient, %positive
+  %paint = fmul f64 %diffuse, %base
+  %cos = call f64 $dot(f64 %nx, f64 %ny, f64 %nz, f64 %dx, f64 %dy, f64 %dz)
+  %twice = fadd f64 %cos, %cos
+  %rx = fmul f64 %twice, %nx
+  %ry = fmul f64 %twice, %ny
+  %rz = fmul f64 %twice, %nz
+  %dx = fsub f64 %dx, %rx
+  %dy = fsub f64 %dy, %ry
+  %dz = fsub f64 %dz, %rz
+  # Schlick's approximation for the reflectance at grazing angles.
+  %edge = fadd f64 1.0, %cos
+  %edge2 = fmul f64 %edge, %edge
+  %edge4 = fmul f64 %edge2, %edge2
+  %edge5 = fmul f64 %edge4, %edge
+  %matte = fsub f64 1.0, %mirror
+  %rest = fsub f64 1.0, %edge5
+  %factor = fmul f64 %matte, %rest
+  %amount = fmul f64 %weight, %factor
+  %part = fmul f64 %amount, %paint
+  %sum = fadd f64 %sum, %part
+  %weight = fsub f64 %weight, %amount
+  %depth = sub i32 %depth, 1
+  %again = sgt i32 %depth, 0
+  br %again, @bounce, @done
+@done:
+  ret %sum
+}
+
+# Supersample on a regular grid, then approximate display gamma with sqrt.
+fn i8 $sample(f64 %x, f64 %y, f64 %step, f64 %height, isize %channel, i32 %depth, i32 %samples) {
+@entry:
+  %sum = copy f64 0.0
+  %j = copy i32 0
+  jmp @row
+@row:
+  %sy = sitofp i32 %j to f64
+  %dy = fmul f64 %sy, %step
+  %v = fsub f64 %y, %dy
+  %i = copy i32 0
+  jmp @column
+@column:
+  %sx = sitofp i32 %i to f64
+  %dx = fmul f64 %sx, %step
+  %u = fadd f64 %x, %dx
+  %value = call f64 $trace(f64 %height, f64 %u, f64 %v, isize %channel, i32 %depth)
+  %sum = fadd f64 %sum, %value
+  %i = add i32 %i, 1
+  %another = ult i32 %i, %samples
+  br %another, @column, @next
+@next:
+  %j = add i32 %j, 1
+  %more = ult i32 %j, %samples
+  br %more, @row, @done
+@done:
+  %count = mul i32 %samples, %samples
+  %n = sitofp i32 %count to f64
+  %average = fdiv f64 %sum, %n
+  %bounded = call f64 $saturate(f64 %average)
+  %gamma = call f64 $root(f64 %bounded)
+  %scaled = fmul f64 %gamma, 255.0
+  %rounded = fadd f64 %scaled, 0.5
+  %int = fptosi f64 %rounded to i32
+  %byte = trunc i32 %int to i8
+  ret %byte
+}
+
+# One filter byte and width RGB triplets per scanline.
+export fn $render(ptr %pixels, i32 %width, i32 %height, f64 %eye, f64 %tilt,
+                  f64 %span, i32 %depth, i32 %samples) {
+@entry:
+  %w = sitofp i32 %width to f64
+  %h = sitofp i32 %height to f64
+  %n = sitofp i32 %samples to f64
+  %scale = fdiv f64 %span, %w
+  %step = fdiv f64 %scale, %n
+  %inset = fmul f64 %step, 0.5
+  %half = fmul f64 %span, 0.5
+  %left = fsub f64 %inset, %half
+  %vertical = fmul f64 %scale, %h
+  %offset = fmul f64 %vertical, 0.5
+  %center = fsub f64 %tilt, %inset
+  %top = fadd f64 %center, %offset
+  %row = copy i32 0
+  jmp @scanline
+@scanline:
+  store i8 0, %pixels
+  %pixels = ptradd %pixels, 1
+  %y = sitofp i32 %row to f64
+  %dy = fmul f64 %y, %scale
+  %v = fsub f64 %top, %dy
+  %col = copy i32 0
+  jmp @pixel
+@pixel:
+  %x = sitofp i32 %col to f64
+  %dx = fmul f64 %x, %scale
+  %u = fadd f64 %left, %dx
+  %channel = copy isize 0
+  jmp @component
+@component:
+  %color = call i8 $sample(f64 %u, f64 %v, f64 %step, f64 %eye, isize %channel, i32 %depth, i32 %samples)
+  store i8 %color, %pixels
+  %pixels = ptradd %pixels, 1
+  %channel = add isize %channel, 1
+  %more = ult isize %channel, 3
+  br %more, @component, @next
+@next:
+  %col = add i32 %col, 1
+  %across = ult i32 %col, %width
+  br %across, @pixel, @advance
+@advance:
+  %row = add i32 %row, 1
+  %again = ult i32 %row, %height
+  br %again, @scanline, @done
+@done:
+  ret
+}

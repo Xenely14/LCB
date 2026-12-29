@@ -1,0 +1,218 @@
+type :Vector2 = struct { f32, f32 }
+type :Vector3 = struct { f32, f32, f32 }
+type :Camera3D = struct { :Vector3, :Vector3, :Vector3, f32, i32 }
+type :Color = struct { i8, i8, i8, i8 }
+type :Face = struct { i32, i32, i32, i32, :Color }
+
+extern data ptr $cube_title
+extern data ptr $raylib_mode
+
+extern fn $SetTraceLogLevel(i32)
+extern fn $SetConfigFlags(i32)
+extern fn $InitWindow(i32, i32, ptr)
+extern fn $CloseWindow()
+extern fn i1 zext $IsWindowReady()
+extern fn i1 zext $WindowShouldClose()
+extern fn i1 zext $IsKeyPressed(i32)
+extern fn $SetTargetFPS(i32)
+extern fn f32 $GetFrameTime()
+extern fn $BeginDrawing()
+extern fn $EndDrawing()
+extern fn $ClearBackground(:Color)
+extern fn $BeginMode3D(:Camera3D)
+extern fn $EndMode3D()
+extern fn $DrawPlane(:Vector3, :Vector2, :Color)
+extern fn $DrawCylinder(:Vector3, f32, f32, f32, i32, :Color)
+extern fn $DrawLine3D(:Vector3, :Vector3, :Color)
+extern fn $DrawTriangle3D(:Vector3, :Vector3, :Vector3, :Color)
+extern fn $DrawCubeWires(:Vector3, f32, f32, f32, :Color)
+extern fn $DrawRectangle(i32, i32, i32, i32, :Color)
+extern fn $DrawText(ptr, i32, i32, i32, :Color)
+extern fn $rlPushMatrix()
+extern fn $rlTranslatef(f32, f32, f32)
+extern fn $rlRotatef(f32, f32, f32, f32)
+extern fn $rlPopMatrix()
+extern fn $rlDrawRenderBatchActive()
+extern fn $TakeScreenshot(ptr)
+
+const :Camera3D $camera = { { 5.4, 4.1, 7.0 }, { 0.0, 1.34, 0.0 }, { 0.0, 1.0, 0.0 }, 36.0, 0 }
+const :Vector3 $origin = { 0.0, 0.0, 0.0 }
+const :Vector3 $floor_center = { 0.0, -0.02, 0.0 }
+const :Vector2 $floor_size = { 18.0, 18.0 }
+const :Vector3 $shadow_center = { 0.0, 0.006, 0.0 }
+const :Color $sky = { 10, 17, 29, 255 }
+const :Color $floor_color = { 16, 25, 40, 255 }
+const :Color $shadow = { 5, 10, 20, 125 }
+const :Color $grid = { 27, 46, 64, 255 }
+const :Color $axis = { 41, 66, 87, 255 }
+const :Color $edges = { 212, 251, 250, 212 }
+const :Color $accent = { 113, 231, 220, 255 }
+const :Color $hint = { 159, 185, 206, 255 }
+
+const [8 x :Vector3] $vertices = [
+  { -1.0, -1.0, -1.0 }, { 1.0, -1.0, -1.0 }, { 1.0, 1.0, -1.0 }, { -1.0, 1.0, -1.0 },
+  { -1.0, -1.0, 1.0 }, { 1.0, -1.0, 1.0 }, { 1.0, 1.0, 1.0 }, { -1.0, 1.0, 1.0 }
+]
+
+const [6 x :Face] $faces = [
+  { 4, 5, 6, 7, { 48, 180, 191, 255 } },
+  { 1, 0, 3, 2, { 29, 110, 155, 255 } },
+  { 5, 1, 2, 6, { 27, 135, 174, 255 } },
+  { 0, 4, 7, 3, { 56, 121, 197, 255 } },
+  { 7, 6, 2, 3, { 127, 231, 220, 255 } },
+  { 0, 1, 5, 4, { 30, 67, 117, 255 } }
+]
+
+fn $set_vector(ptr %point, f32 %x, f32 %y, f32 %z) inline {
+@entry:
+  %y_slot = fieldptr :Vector3 %point, 1
+  %z_slot = fieldptr :Vector3 %point, 2
+  store f32 %x, %point
+  store f32 %y, %y_slot
+  store f32 %z, %z_slot
+  ret
+}
+
+fn ptr $face_vertex(ptr %field) inline {
+@entry:
+  %index = load i32 %field
+  %index_size = zext i32 %index to isize
+  %vertex = elemptr :Vector3 $vertices, %index_size
+  ret %vertex
+}
+
+fn $draw_floor() noinline {
+@entry:
+  call $DrawPlane(:Vector3 $floor_center, :Vector2 $floor_size, :Color $floor_color)
+  %a = alloca :Vector3
+  %b = alloca :Vector3
+  %index = copy i32 -9
+  jmp @line
+@line:
+  %coordinate = sitofp i32 %index to f32
+  %central = eq i32 %index, 0
+  %color = select ptr %central, $axis, $grid
+  call $set_vector(ptr %a, f32 %coordinate, f32 0.0, f32 -9.0)
+  call $set_vector(ptr %b, f32 %coordinate, f32 0.0, f32 9.0)
+  call $DrawLine3D(:Vector3 %a, :Vector3 %b, :Color %color)
+  call $set_vector(ptr %a, f32 -9.0, f32 0.0, f32 %coordinate)
+  call $set_vector(ptr %b, f32 9.0, f32 0.0, f32 %coordinate)
+  call $DrawLine3D(:Vector3 %a, :Vector3 %b, :Color %color)
+  %index = add i32 %index, 1
+  %more = sle i32 %index, 9
+  br %more, @line, @done
+@done:
+  call $DrawCylinder(:Vector3 $shadow_center, f32 1.27, f32 1.27, f32 0.008, i32 48, :Color $shadow)
+  ret
+}
+
+fn $draw_cube(f32 %yaw, f32 %tilt) noinline {
+@entry:
+  call $rlPushMatrix()
+  call $rlTranslatef(f32 0.0, f32 1.89, f32 0.0)
+  call $rlRotatef(f32 %yaw, f32 0.0, f32 1.0, f32 0.0)
+  call $rlRotatef(f32 %tilt, f32 1.0, f32 0.0, f32 0.0)
+  %index = copy isize 0
+  jmp @face
+@face:
+  %face = elemptr :Face $faces, %index
+  %b_field = fieldptr :Face %face, 1
+  %c_field = fieldptr :Face %face, 2
+  %d_field = fieldptr :Face %face, 3
+  %color = fieldptr :Face %face, 4
+  %a = call ptr $face_vertex(ptr %face)
+  %b = call ptr $face_vertex(ptr %b_field)
+  %c = call ptr $face_vertex(ptr %c_field)
+  %d = call ptr $face_vertex(ptr %d_field)
+  call $DrawTriangle3D(:Vector3 %a, :Vector3 %b, :Vector3 %c, :Color %color)
+  call $DrawTriangle3D(:Vector3 %a, :Vector3 %c, :Vector3 %d, :Color %color)
+  %index = add isize %index, 1
+  %more = ult isize %index, 6
+  br %more, @face, @done
+@done:
+  call $DrawCubeWires(:Vector3 $origin, f32 2.006, f32 2.006, f32 2.006, :Color $edges)
+  call $rlPopMatrix()
+  ret
+}
+
+fn f32 $advance_angle(f32 %angle, f32 %step) inline {
+@entry:
+  %next = fadd f32 %angle, %step
+  %overflow = fge f32 %next, 360.0
+  %wrapped = fsub f32 %next, 360.0
+  %result = select f32 %overflow, %wrapped, %next
+  ret %result
+}
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  call $SetTraceLogLevel(i32 4)
+  call $SetConfigFlags(i32 32)
+  %title = load ptr $cube_title
+  call $InitWindow(i32 1280, i32 720, ptr %title)
+  %ready = call i1 zext $IsWindowReady()
+  br %ready, @init, @failed
+@failed:
+  ret 2
+@init:
+  call $SetTargetFPS(i32 60)
+  %mode = load ptr $raylib_mode
+  %yaw = copy f32 22.0
+  %tilt = copy f32 14.0
+  %paused = copy i1 false
+  %frame = copy i32 0
+  %early_path = copy ptr null
+  %late_path = copy ptr null
+  %capture = sge i32 %argc, 3
+  br %capture, @capture_paths, @loop
+@capture_paths:
+  %early_arg = elemptr ptr %argv, 1
+  %late_arg = elemptr ptr %argv, 2
+  %early_path = load ptr %early_arg
+  %late_path = load ptr %late_arg
+  jmp @loop
+@loop:
+  %closing = call i1 zext $WindowShouldClose()
+  br %closing, @close, @update
+@update:
+  %space = call i1 zext $IsKeyPressed(i32 32)
+  %reset = call i1 zext $IsKeyPressed(i32 82)
+  %paused = xor i1 %paused, %space
+  %frame_time = call f32 $GetFrameTime()
+  %elapsed = select f32 %capture, 0.016666667, %frame_time
+  %dt = select f32 %paused, 0.0, %elapsed
+  %yaw_step = fmul f32 %dt, 58.0
+  %tilt_step = fmul f32 %dt, 33.0
+  %next_yaw = call f32 $advance_angle(f32 %yaw, f32 %yaw_step)
+  %next_tilt = call f32 $advance_angle(f32 %tilt, f32 %tilt_step)
+  %yaw = select f32 %reset, 22.0, %next_yaw
+  %tilt = select f32 %reset, 14.0, %next_tilt
+  call $BeginDrawing()
+  call $ClearBackground(:Color $sky)
+  call $BeginMode3D(:Camera3D $camera)
+  call $draw_floor()
+  call $draw_cube(f32 %yaw, f32 %tilt)
+  call $EndMode3D()
+  call $DrawRectangle(i32 28, i32 27, i32 3, i32 23, :Color $accent)
+  call $DrawText(ptr %mode, i32 43, i32 28, i32 22, :Color $accent)
+  %controls = select ptr %paused, c"SPACE  Resume     R  Reset     ESC  Exit", c"SPACE  Pause     R  Reset     ESC  Exit"
+  call $DrawText(ptr %controls, i32 28, i32 674, i32 18, :Color $hint)
+  %first = eq i32 %frame, 0
+  %last = eq i32 %frame, 48
+  %capture_frame = or i1 %first, %last
+  %save = and i1 %capture, %capture_frame
+  br %save, @save_frame, @present
+@save_frame:
+  %path = select ptr %first, %early_path, %late_path
+  call $rlDrawRenderBatchActive()
+  call $TakeScreenshot(ptr %path)
+  jmp @present
+@present:
+  call $EndDrawing()
+  %frame = add i32 %frame, 1
+  %finished = and i1 %capture, %last
+  br %finished, @close, @loop
+@close:
+  call $CloseWindow()
+  ret 0
+}

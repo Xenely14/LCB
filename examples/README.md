@@ -1,0 +1,98 @@
+# Examples
+
+Build [LCB](../README.md#quick-start) first. Run these commands from the repository root with Python 3.9 or later (`python3` on most Unix hosts). The [demo driver](demo.py) uses the standard library. The [raylib cube](raylib) has its own Windows build script.
+
+## CPU rendering
+
+```sh
+python examples/demo.py raytrace
+python examples/demo.py mandelbrot
+```
+
+[The ray tracer](raytrace/render.ir) traces primary and reflected rays through a scene of four spheres. It tests intersections, blends the floor and sky at grazing angles and averages a 2 × 2 grid per pixel. The scene, camera math, lighting and color conversion are all in IR.
+
+[![Software ray tracer output](../docs/assets/raytrace.png)](raytrace/render.ir)
+
+[The Mandelbrot renderer](mandelbrot/render.ir) samples a region around `−0.74336 + 0.13123i`. It performs up to 480 iterations per pixel and interpolates between palette entries using the escape radius.
+
+[![Mandelbrot renderer output](../docs/assets/mandelbrot.png)](mandelbrot/render.ir)
+
+LCB links each renderer as a native shared library. Both expose a `render` function that writes 1280 × 720 RGB pixels into memory supplied by the host. The [PNG writer](render.py) compresses the returned scanlines and saves `build/raytrace.png` or `build/mandelbrot.png`. On Windows the driver adds `dllexport` to the exported function in a copy under `build/`.
+
+## Cross-compilation
+
+```sh
+python examples/demo.py portable
+```
+
+For every target from `--list-targets`, the driver compiles [`mix.ir`](codegen/mix.ir) to an object, packages it into an archive, links [`main.ir`](portable/main.ir) against the archive and builds a shared library from the same object. The results live under `build/portable/<target>/`.
+
+| Input | Mode | Windows | Linux and BSD | macOS |
+| --- | --- | --- | --- | --- |
+| `mix.ir` | `--object` | `mix.obj` | `mix.o` | `mix.o` |
+| Object | `--archive` | `mix.lib` | `libmix.a` | `libmix.a` |
+| Main and archive | `--link --standalone` | `answer.exe` | `answer` | `answer` |
+| Object | `--link --shared` | `mix.dll` | `libmix.so` | `libmix.dylib` |
+
+Add `--run` with a target matching both the OS and the architecture of the Python process. For example, on 64-bit Windows with x64 Python run
+
+```powershell
+python examples/demo.py portable --run x86_64-windows
+```
+
+On an ARM64 Linux machine run
+
+```sh
+python3 examples/demo.py portable --run aarch64-linux
+```
+
+The executable returns `mix(6, 7, 0)`. The driver loads the shared library and calls `mix(5, 8, 2)`. Both should return 42.
+
+## Closures and memory
+
+```sh
+python examples/demo.py ownership
+```
+
+[`capture.ir`](ownership/capture.ir) allocates an object through a C callback and returns a closure containing a code pointer and an environment. The IR explicitly increments and decrements an atomic reference count. A future frontend could emit those operations automatically.
+
+[The host](ownership/probe.py) checks the structure layout, the function result and the state seen by the destructor. It runs these cases at both `-O0` and `-O1`.
+
+| Case | Calls per level | Allocations | Destructions | Live after return |
+| --- | ---: | ---: | ---: | ---: |
+| Invoke closure | 4,000 | 4,000 | 4,000 | 0 |
+| Return early | 4,000 | 4,000 | 4,000 | 0 |
+| Allocation fails | 4,000 | 0 | 0 | 0 |
+
+## Instruction selection
+
+Compile the same [multiply-add function](codegen/mix.ir) with different values for `--target`. This example leaves its arguments unknown until runtime.
+
+```llvm
+export fn i32 $mix(i32 %x, i32 %y, i32 %bias) {
+@entry:
+    %product = mul i32 %x, %y
+    %result = add i32 %product, %bias
+    ret %result
+}
+```
+
+```sh
+build/lcb --target aarch64-linux -O1 examples/codegen/mix.ir
+```
+
+These excerpts omit directives, labels, frame setup and return instructions.
+
+| Target | Instructions from `-O1` |
+| --- | --- |
+| `x86_64-linux` | `movq %rdi, %rax`<br>`imull %esi, %eax`<br>`addl %edx, %eax` |
+| `x86_64-windows` | `movq %rcx, %rax`<br>`imull %edx, %eax`<br>`addl %r8d, %eax` |
+| `x86_32-linux` | `movl 8(%ebp), %eax`<br>`movl 12(%ebp), %ecx`<br>`movl 16(%ebp), %edx`<br>`imull %ecx, %eax`<br>`addl %edx, %eax` |
+| `aarch64-linux` | `madd w0, w0, w1, w2` |
+| `riscv64-linux` | `mulw x5, x10, x11`<br>`addw x5, x5, x12`<br>`slli x5, x5, 32`<br>`srai x10, x5, 32` |
+
+For a constant expression, the optimizer can finish the multiplication at compile time. Try [`answer.ir`](standalone/answer.ir) with `-O0` and `-O1` to see the difference.
+
+## Smaller programs
+
+[Hello world](hello.ir) · [Sum](sum.ir) · [Closures](closure.ir) · [Structures](shapes.ir) · [Wide integers](wide.ir) · [System call](syscall.ir)

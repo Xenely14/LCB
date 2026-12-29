@@ -1,0 +1,121 @@
+# Q8 escape time for z <- z*z + c. The squared radius grows from
+# 2^8 to about 2^16 on escape. Its high bits smooth the color bands.
+fn i32 $escape(f64 %real, f64 %imag, i32 %limit) inline {
+@entry:
+  %x = copy f64 0.0
+  %y = copy f64 0.0
+  %step = copy i32 0
+  jmp @test
+@test:
+  %xx = fmul f64 %x, %x
+  %yy = fmul f64 %y, %y
+  %radius = fadd f64 %xx, %yy
+  %outside = fgt f64 %radius, 256.0
+  br %outside, @color, @inside
+@inside:
+  %done = eq i32 %step, %limit
+  br %done, @black, @advance
+@advance:
+  %xy = fmul f64 %x, %y
+  %twice = fadd f64 %xy, %xy
+  %diff = fsub f64 %xx, %yy
+  %x = fadd f64 %diff, %real
+  %y = fadd f64 %twice, %imag
+  %step = add i32 %step, 1
+  jmp @test
+@color:
+  %bits = bitcast f64 %radius to i64
+  %base = bitcast f64 256.0 to i64
+  %delta = sub i64 %bits, %base
+  %high = lshr i64 %delta, 47
+  %fraction = trunc i64 %high to i32
+  %whole = shl i32 %step, 8
+  %smooth = sub i32 %whole, %fraction
+  ret %smooth
+@black:
+  ret -1
+}
+
+# The final stop repeats the first for a continuous gradient.
+type :RGB = struct { i8, i8, i8 }
+const [17 x :RGB] $palette = [
+  { 6, 12, 26 }, { 10, 22, 46 }, { 14, 43, 86 }, { 24, 76, 158 },
+  { 42, 133, 214 }, { 44, 197, 217 }, { 116, 240, 218 }, { 215, 255, 227 },
+  { 255, 236, 183 }, { 255, 174, 106 }, { 240, 97, 77 }, { 163, 53, 94 },
+  { 83, 37, 97 }, { 39, 28, 72 }, { 15, 20, 45 }, { 8, 15, 32 },
+  { 6, 12, 26 }
+]
+
+fn $paint(ptr %out, i32 %time, i32 %phase) inline {
+@entry:
+  %band = lshr i32 %time, 3
+  %shifted = add i32 %band, %phase
+  %inside = eq i32 %time, -1
+  %value = select i32 %inside, 0, %shifted
+  %integer = lshr i32 %value, 8
+  %index = and i32 %integer, 15
+  %weight = and i32 %value, 255
+  %slot = zext i32 %index to isize
+  %start = elemptr :RGB $palette, %slot
+  %channel = copy isize 0
+  jmp @mix
+@mix:
+  %a = ptradd %start, %channel
+  %b = ptradd %a, 3
+  %lo = load i8 %a
+  %hi = load i8 %b
+  %from = zext i8 %lo to i32
+  %to = zext i8 %hi to i32
+  %distance = sub i32 %to, %from
+  %product = mul i32 %distance, %weight
+  %offset = ashr i32 %product, 8
+  %color = add i32 %from, %offset
+  %byte = trunc i32 %color to i8
+  %dst = ptradd %out, %channel
+  store i8 %byte, %dst
+  %channel = add isize %channel, 1
+  %more = ult isize %channel, 3
+  br %more, @mix, @done
+@done:
+  ret
+}
+
+# Write PNG scanlines. The caller supplies height * (1 + 3 * width) bytes.
+export fn $render(ptr %pixels, i32 %width, i32 %height, f64 %cx, f64 %cy,
+                  f64 %span, i32 %limit, i32 %phase) {
+@entry:
+  %w = sitofp i32 %width to f64
+  %h = sitofp i32 %height to f64
+  %scale = fdiv f64 %span, %w
+  %half = fmul f64 %span, 0.5
+  %left = fsub f64 %cx, %half
+  %vertical = fmul f64 %scale, %h
+  %top_offset = fmul f64 %vertical, 0.5
+  %top = fadd f64 %cy, %top_offset
+  %row = copy i32 0
+  jmp @scanline
+@scanline:
+  store i8 0, %pixels
+  %pixels = ptradd %pixels, 1
+  %y = sitofp i32 %row to f64
+  %dy = fmul f64 %y, %scale
+  %imag = fsub f64 %top, %dy
+  %col = copy i32 0
+  jmp @pixel
+@pixel:
+  %x = sitofp i32 %col to f64
+  %dx = fmul f64 %x, %scale
+  %real = fadd f64 %left, %dx
+  %time = call i32 $escape(f64 %real, f64 %imag, i32 %limit)
+  call $paint(ptr %pixels, i32 %time, i32 %phase)
+  %pixels = ptradd %pixels, 3
+  %col = add i32 %col, 1
+  %more = ult i32 %col, %width
+  br %more, @pixel, @next
+@next:
+  %row = add i32 %row, 1
+  %again = ult i32 %row, %height
+  br %again, @scanline, @done
+@done:
+  ret
+}
