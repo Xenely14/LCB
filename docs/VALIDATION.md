@@ -26,6 +26,29 @@ The Linux and BSD guest checks ran binaries built on Windows. The guests also ra
 
 For the last three rows, a local Unicorn harness executed compiled instructions up to the return from the entry function. The ARM64 Windows check used `--entry main`. This leaves OS startup, loader behavior, system libraries and platform services unverified. A successful CPU check alone cannot establish that an executable will launch on the target OS.
 
+## Release archives
+
+The [v0.1.0 prebuilt compilers](https://github.com/Xenely14/LCB/releases/tag/v0.1.0) run on six host architectures. Each compiler supports the same 13 output targets. The host checks used files unpacked from the release archives.
+
+| Compiler host | How the compiler ran | Compiler file size |
+| --- | --- | ---: |
+| `x86_64-windows` | Windows x64 | 809,984 bytes |
+| `x86_32-windows` | Windows x64 with WOW64 | 701,952 bytes |
+| `aarch64-linux` | Raspberry Pi 5 | 673,984 bytes |
+| `x86_64-linux` | QEMU user mode on ARM64 Linux | 744,440 bytes |
+| `x86_32-linux` | QEMU user mode on ARM64 Linux | 778,644 bytes |
+| `riscv64-linux` | QEMU user mode on ARM64 Linux | 661,160 bytes |
+
+Each host listed all targets, verified the included IR, built the standalone sample and ran it with exit code 42. Every host also produced 52 files from the [portable example](../examples/README.md#cross-compilation). SHA-256 values matched across all six hosts for each file. The archive-linked example returned 42 on its corresponding host. This comparison checks cross-compilation consistency. The [execution table](#execution) covers operating system and loader tests separately.
+
+To build the archives, use a regular Windows PowerShell session with Python 3.9+, Visual Studio x64/x86 C++ build tools and the standalone Zig distribution on `PATH`. The release used MSVC with the static CRT for Windows and Zig 0.16.0 with static musl for Linux.
+
+```powershell
+python tools/prebuild.py v0.1.0
+```
+
+The [packager](../tools/prebuild.py) writes ZIP and tar.gz archives and `SHA256SUMS` under `build/releases/v0.1.0/`. To make a subset, repeat `--host` with a name from the table. The checksums cover the archives produced by that invocation. Each archive includes the LCB license, a quick start and `answer.ir`. Linux archives also include the Zig and musl notices.
+
 ## Cross-build consistency
 
 Three builds of the compiler were used for the same inputs.
@@ -36,7 +59,9 @@ Three builds of the compiler were used for the same inputs.
 
 All three produced **52 byte-identical example files** across the 13 targets. The comparison covered one object, archive, executable and shared library per target. A second comparison matched **91 files** in the per-target directories under `build/cross/`. [Header checks](../tests/cross_headers.py) verified the target architecture and binary format.
 
-Both renderers and the closure example linked as shared libraries at both optimization levels for every target, covering 78 builds. Runtime checks of these libraries used Windows x64 and Linux ARM64.
+Both renderers, the closure example and the [atomic counter](../examples/README.md#atomic-counter) linked as shared libraries at both optimization levels for every target, covering 104 builds. Runtime checks used Windows x64 and Linux ARM64. Four threads produced exactly 1,000,000 increments at both levels.
+
+The [C frontend](../examples/embedding/frontend.c) produced byte-identical executables to the text driver for Windows x64 and Linux x64 and ARM64. The comparison used the same entry points in both paths. The Windows x64 and Linux ARM64 programs each returned 42 on their respective systems.
 
 The two [CPU renderers](../examples/README.md#cpu-rendering) produced identical uncompressed scanlines on Windows x64 and Linux ARM64 at both optimization levels. PNG file sizes can differ between zlib builds. For each optimization level, the closure example observed 8,000 allocations, 8,000 destructor calls and no live objects after 12,000 calls. The static and dynamic raylib programs each rendered distinct frames on Windows x64.
 
@@ -57,6 +82,7 @@ make test-cross test-atomics TEST_TARGET=aarch64-linux
 python3 tests/integer_widths.py aarch64-linux
 python3 examples/demo.py portable --run aarch64-linux
 python3 examples/demo.py ownership
+python3 examples/demo.py atomic
 ```
 
 On a host with QEMU user mode installed, the integer test accepts a runner.
@@ -73,6 +99,7 @@ bash tests/cross.sh x86_64-windows x86_32-windows x86_32-windows-gnu
 python tests/cross_headers.py
 python examples/demo.py portable --run x86_64-windows
 python examples/demo.py ownership
+python examples/demo.py atomic
 ```
 
 See the [compiler guide](GUIDE.md) for additional ABI, TLS, system library and linker tests.

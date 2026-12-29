@@ -1,6 +1,6 @@
 # Examples
 
-Build [LCB](../README.md#quick-start) first. Run these commands from the repository root with Python 3.9 or later (`python3` on most Unix hosts). The [demo driver](demo.py) uses the standard library. The [raylib cube](raylib) has its own Windows build script.
+Build [LCB](../README.md#build-from-source) or copy a [prebuilt driver](../README.md#prebuilt-binaries) into the repository as `build/lcb` or `build/lcb.exe`. Run these commands from the repository root with Python 3.9 or later (`python3` on most Unix hosts). The [demo driver](demo.py) uses the standard library. The [raylib cube](raylib) has its own Windows build script.
 
 ## CPU rendering
 

@@ -2,7 +2,7 @@
 
 **A small, fast, optimizing compiler backend with a built-in cross-platform linker, written in C11.**
 
-[Quick start](#quick-start) · [Examples](examples/README.md) · [Targets](#targets) · [Test results](docs/VALIDATION.md) · [IR reference](docs/IR.md) · [C API](src/backend.h) · [Compiler guide](docs/GUIDE.md)
+[Download](#prebuilt-binaries) · [Capabilities](#capabilities) · [Quick start](#quick-start) · [Examples](examples/README.md) · [Targets](#targets) · [Benchmarks](#benchmarks) · [Test results](docs/VALIDATION.md) · [IR reference](docs/IR.md) · [C API](src/backend.h)
 
 LCB turns typed intermediate representation into native code. Feed it a text file or construct a module through the [C builder](src/build.h). One build of LCB can produce objects, archives, executables and shared libraries for **13 targets**.
 
@@ -21,15 +21,58 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
 
 The [ray tracer](examples/README.md#cpu-rendering) computes reflections and soft shadows. The fractal renderer uses double precision arithmetic. Both produce the entire image in IR, with Python handling the PNG file. The [raylib example](examples/raylib) links the same scene twice, once against a static library and once against a DLL.
 
+## Capabilities
+
+| Stage | What LCB can do |
+| --- | --- |
+| Frontend | Parse [typed IR](docs/IR.md) or [build a module in memory](examples/README.md#embedding-lcb-in-c). Verify operand types and control flow, print IR and emit object bytes through the C API. |
+| Data | Work with integers from `i1` through `i128`, pointer-sized integers, `f32`, `f64`, pointers, arrays, structs and unions. |
+| Calls | Call C functions, pass aggregates, use variadic arguments and indirect calls, and pass a closure environment. See the [ABI details](docs/GUIDE.md#platform-details) for target limits. |
+| Memory | Allocate stack storage, address globals and thread-local data, copy and fill memory, and use [atomic operations](docs/IR.md#atomics) including compare-exchange and fences. |
+| Optimization | At `-O1`, construct SSA, promote eligible stack slots, inline calls, fold constants, eliminate repeated computations and move invariant work out of loops. |
+| Code generation | Emit assembly or native objects for x86, x86-64, ARM64 and RISC-V 64. Direct object output needs no external assembler. Use assembly output for inline instructions outside the built-in encoders. |
+| Linking | Build static archives, executables and shared libraries with the built-in linker. Combine IR, objects and libraries in one link. Use `--sysroot` for target files. |
+
 ## More examples
 
+- [Embed LCB in a C frontend](examples/README.md#embedding-lcb-in-c). Build a function and write an executable without creating an IR file or an object file.
+- [Share a counter across four threads](examples/README.md#atomic-counter). Load a native library and check a million atomic increments at both optimization levels.
 - [Build 52 files from one project](examples/README.md#cross-compilation). Compile a function once per target, put the object in a static archive, link a program against it and export the same function from a shared library.
 - [Check object lifetimes](examples/README.md#closures-and-memory). A closure retains a captured value. The host checks allocation, release and cleanup across 12,000 calls at each optimization level.
 - [Compare the generated instructions](examples/README.md#instruction-selection). See how argument registers and arithmetic change across the Windows and System V ABIs, ARM64 and RISC-V.
 
 ## Quick start
 
-Build the compiler once on your machine.
+### Prebuilt binaries
+
+[Download v0.1.0](https://github.com/Xenely14/LCB/releases/tag/v0.1.0) for the machine that **runs LCB**. Every build can generate code for all [13 targets](#targets).
+
+| Host | Archives |
+| --- | --- |
+| Windows | [x64](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-x86_64-windows.zip) · [x86](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-x86_32-windows.zip) |
+| Linux | [x64](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-x86_64-linux.tar.gz) · [ARM64](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-aarch64-linux.tar.gz) · [x86](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-x86_32-linux.tar.gz) · [RISC-V 64](https://github.com/Xenely14/LCB/releases/download/v0.1.0/lcb-v0.1.0-riscv64-linux.tar.gz) |
+
+Check the archive against [SHA256SUMS](https://github.com/Xenely14/LCB/releases/download/v0.1.0/SHA256SUMS), extract it and open the extracted folder. The compiler, a sample program and instructions are included. Run the following in PowerShell on Windows.
+
+```powershell
+.\lcb.exe -O1 --link --standalone answer.ir -o answer.exe
+.\answer.exe
+$LASTEXITCODE
+```
+
+On Linux use the same sample.
+
+```sh
+./lcb -O1 --link --standalone answer.ir -o answer
+./answer
+echo $?
+```
+
+Both commands build a program that returns **42**. No SDK or C toolchain is needed for this example. The [validation notes](docs/VALIDATION.md#release-archives) describe how each archive was tested.
+
+### Build from source
+
+Run these commands from the repository root.
 
 | Host | Build LCB | List targets |
 | --- | --- | --- |
@@ -66,7 +109,7 @@ echo $?
 build/lcb --target x86_64-windows -O1 --link --standalone examples/standalone/answer.ir -o build/answer.exe
 ```
 
-The program exits with **42** and prints nothing. LCB provides the entry point with `--standalone`. This example needs no target SDK. To use libc or a platform framework, supply the matching startup files and libraries as shown in the [linking guide](docs/GUIDE.md#cross-compiling-with-the-built-in-linker).
+The program exits with **42** and prints nothing. LCB provides the entry point with `--standalone`. To use libc or a platform framework, supply the matching startup files and libraries as shown in the [linking guide](docs/GUIDE.md#cross-compiling-with-the-built-in-linker).
 
 ## Targets
 
@@ -95,4 +138,22 @@ Run `--check` to validate IR or `--print` to inspect its canonical form. Omit th
 
 The [CLI](src/main.c) and [C API](src/backend.h) use the same [compilation driver](src/compile.c).
 
-[Architecture](docs/ARCHITECTURE.md) · [Validation](docs/VALIDATION.md) · [Platform details](docs/GUIDE.md#platform-details) · [Benchmarks](tests/bench) · [Roadmap](docs/ROADMAP.md)
+[Architecture](docs/ARCHITECTURE.md) · [Validation](docs/VALIDATION.md) · [Platform details](docs/GUIDE.md#platform-details) · [Compiler guide](docs/GUIDE.md) · [Roadmap](docs/ROADMAP.md)
+
+## Benchmarks
+
+The [benchmark suite](tests/bench/README.md) measures command-line builds, archive creation, static and shared linking, five execution kernels and two CPU renderers. It checks program results and compares rendered pixels before reporting timings.
+
+| One 513-function program | Windows x64 · Ryzen 5 5500U | Linux ARM64 · Raspberry Pi 5 |
+| --- | ---: | ---: |
+| Compile and link at `-O1` | 24.27 ms | 23.14 ms |
+| Link from a main object and a 64-member archive | 15.71 ms | 2.37 ms |
+| Standalone executable | 44,544 bytes | 30,824 bytes |
+
+These are medians of nine warm runs on two different machines, including process startup and file I/O. See [measurements and commands](tests/bench/README.md) for the inputs, per-kernel results and limitations.
+
+## Origins and license
+
+[QBE](https://c9x.me/compile/) by Quentin Carbonneaux inspired the focus on a small, approachable backend. LCB uses its own IR, machine instruction representation, object writers and linker. See [project origins](docs/ORIGINS.md) for the source comparison.
+
+LCB is available under the [MIT License](LICENSE). Keep the copyright and permission notice with copies or substantial portions of LCB. The [raylib example](examples/raylib) uses a separately [licensed library](examples/raylib/RAYLIB-LICENSE.txt).
