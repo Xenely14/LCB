@@ -79,14 +79,8 @@ static const uint8_t sysv_float_registers[] = {XMM0,     XMM0 + 1, XMM0 + 2, XMM
 static const uint8_t win64_integer_registers[] = {RCX, RDX, R8, R9};
 static const uint8_t win64_float_registers[] = {XMM0, XMM0 + 1, XMM0 + 2, XMM0 + 3};
 
-#define CALLEE_COMMON (BIT64(RBX) | BIT64(R12) | BIT64(R13) | BIT64(R14) | BIT64(R15))
-/* Win64's xmm6..xmm15: spelled out register by register, rather than as a literal like
- * the other callee-saved sets above, since where the ten consecutive bits fall depends
- * on MIR_FIRST_FLOAT, not a fixed, memorable position. */
-#define WIN64_FLOAT_CALLEE_SAVED                                                           \
-    (BIT64(XMM0 + 6) | BIT64(XMM0 + 7) | BIT64(XMM0 + 8) | BIT64(XMM0 + 9) |               \
-     BIT64(XMM0 + 10) | BIT64(XMM0 + 11) | BIT64(XMM0 + 12) | BIT64(XMM0 + 13) |           \
-     BIT64(XMM0 + 14) | BIT64(XMM0 + 15))
+#define CALLEE_COMMON (BIT64(RBX) | MIR_RANGE(R12, R15))
+#define WIN64_FLOAT_CALLEE_SAVED MIR_RANGE(XMM0 + 6, XMM0 + 15)
 
 const X86Abi x86_sysv = {sysv_integer_registers, sysv_float_registers, 6, 8, CALLEE_COMMON, false};
 const X86Abi x86_win64 = {win64_integer_registers,

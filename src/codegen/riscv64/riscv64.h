@@ -10,20 +10,8 @@
 enum { ZERO, RA, RVSP, GP, TP, T0, T1, T2, RVFP /* s0 */, S1, A0, A1, A2, A3, A4, A5, A6, A7,
        S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, T3, T4, T5, T6 };
 
-/* f0..f31, in their standard numeric order, anchored at MIR_FIRST_FLOAT the
- * way arm64.h's V0..V31 are: printing one is "f" followed by its own number
- * (see print_register in riscv64_emit.c). Named here by their ABI role, the
- * same as the integer enum above, even though (unlike the integers) nothing
- * but the printer ever needs the plain f-number. f0..f7 and f28..f31 are
- * temporaries (ft0..ft7, ft8..ft11); f10..f17 are the float argument/return
- * registers (fa0..fa7); f8, f9 and f18..f27 are callee-saved (fs0, fs1,
- * fs2..fs11). A value narrower than 64 bits (f32) is NaN-boxed into the
- * full 64-bit register by the hardware itself (confirmed under
- * qemu-riscv64: an f32 loaded with FLW survives an 8-byte FSD/FLD spill and
- * an "fmv.d" copy unchanged), so a register-to-register copy and a spill
- * need only one width-independent form each (RISCV_FCOPY, and spill_load/
- * spill_store in riscv64_emit.c), the same way RISCV_COPY needs only one
- * form for every integer width. */
+/* ABI names in hardware order. NaN-boxing lets a single 64-bit copy or
+ * spill preserve both f32 and f64 values. The printer uses f0..f31. */
 enum { FT0 = MIR_FIRST_FLOAT, FT1, FT2, FT3, FT4, FT5, FT6, FT7,
        FS0, FS1, FA0, FA1, FA2, FA3, FA4, FA5, FA6, FA7,
        FS2, FS3, FS4, FS5, FS6, FS7, FS8, FS9, FS10, FS11,
@@ -31,11 +19,9 @@ enum { FT0 = MIR_FIRST_FLOAT, FT1, FT2, FT3, FT4, FT5, FT6, FT7,
 
 #define RISCV_INT_ARGS 8u   /* a0..a7: the base integer calling convention's argument registers */
 #define RISCV_FLOAT_ARGS 8u /* fa0..fa7: its floating-point argument/return registers */
-#define RISCV_CALLEE_SAVED                                                                         \
-    (MIR_BIT(S1) | MIR_BIT(S2) | MIR_BIT(S3) | MIR_BIT(S4) | MIR_BIT(S5) | MIR_BIT(S6) |           \
-     MIR_BIT(S7) | MIR_BIT(S8) | MIR_BIT(S9) | MIR_BIT(S10) | MIR_BIT(S11) | MIR_BIT(FS0) |        \
-     MIR_BIT(FS1) | MIR_BIT(FS2) | MIR_BIT(FS3) | MIR_BIT(FS4) | MIR_BIT(FS5) | MIR_BIT(FS6) |     \
-     MIR_BIT(FS7) | MIR_BIT(FS8) | MIR_BIT(FS9) | MIR_BIT(FS10) | MIR_BIT(FS11))
+/* Both saved register sets are split by the argument registers. */
+#define RISCV_CALLEE_SAVED \
+    (MIR_BIT(S1) | MIR_RANGE(S2, S11) | MIR_RANGE(FS0, FS1) | MIR_RANGE(FS2, FS11))
 /* Every register except zero, ra, sp, gp, tp (reserved; see the register
  * comment above), fp (always saved and restored by the prologue and
  * epilogue themselves, never handed out, the same as ra) and t6 (this

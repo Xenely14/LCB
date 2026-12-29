@@ -14,15 +14,11 @@ enum { X0, X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, X11, X12, X13, X14, X15,
 enum { ARM64_SHIFT_LSR = 64, ARM64_SHIFT_ASR = 128, ARM64_SHIFT_MASK = 63 };
 
 /* Scalar use only. AAPCS64 preserves the low 64 bits of v8..v15. */
-enum { V0 = MIR_FIRST_FLOAT, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15,
-       V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31 };
+enum { V0 = MIR_FIRST_FLOAT, V8 = V0 + 8, V15 = V0 + 15 };
 
 #define ARM64_INT_ARGS 8u   /* x0..x7: AAPCS64 integer/pointer argument registers */
 #define ARM64_FLOAT_ARGS 8u /* v0..v7: AAPCS64 floating-point argument/result registers */
-#define ARM64_CALLEE_SAVED                                                                        \
-    (MIR_BIT(X19) | MIR_BIT(X20) | MIR_BIT(X21) | MIR_BIT(X22) | MIR_BIT(X23) | MIR_BIT(X24) |   \
-     MIR_BIT(X25) | MIR_BIT(X26) | MIR_BIT(X27) | MIR_BIT(X28) | MIR_BIT(V8) | MIR_BIT(V9) |     \
-     MIR_BIT(V10) | MIR_BIT(V11) | MIR_BIT(V12) | MIR_BIT(V13) | MIR_BIT(V14) | MIR_BIT(V15))
+#define ARM64_CALLEE_SAVED (MIR_RANGE(X19, X28) | MIR_RANGE(V8, V15))
 /* x0..x28 minus x16..x18 (see the register comment above): what the
  * allocator may hand out. A uint32_t, like MirTarget's own allocatable[2]. */
 #define ARM64_ALLOCATABLE_INT (((1u << 29) - 1) & ~((1u << X16) | (1u << X17) | (1u << X18)))

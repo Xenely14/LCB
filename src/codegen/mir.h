@@ -23,6 +23,8 @@
  * callee-saved set: wide enough for a float register's raw number, which
  * starts at MIR_FIRST_FLOAT, not at MIR_CLASS_SIZE/2. */
 #define MIR_BIT(reg) (1ull << (reg))
+/* Inclusive mask. Shift the last bit separately so register 63 is valid. */
+#define MIR_RANGE(first, last) ((MIR_BIT(last) << 1) - MIR_BIT(first))
 /* Special base "registers": their position is only known after allocation. */
 #define MIR_FRAME 0xfffffffeu     /* the local variable area of the frame */
 #define MIR_ARGUMENTS 0xfffffffdu /* arguments passed on the stack */
