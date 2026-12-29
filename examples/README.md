@@ -19,6 +19,42 @@ python examples/demo.py mandelbrot
 
 LCB links each renderer as a native shared library. Both expose a `render` function that writes 1280 × 720 RGB pixels into memory supplied by the host. The [PNG writer](render.py) compresses the returned scanlines and saves `build/raytrace.png` or `build/mandelbrot.png`. On Windows the driver adds `dllexport` to the exported function in a copy under `build/`.
 
+Add `--bench` to either renderer to [time the same scene](../tests/bench/README.md#cpu-rendering) at both optimization levels. The driver checks the pixel buffers before saving the PNG.
+
+## Embedding LCB in C
+
+The [small frontend](embedding/frontend.c) constructs `main() = 6 * 7` with the [IR builder](../src/build.h). It verifies and optimizes the module, obtains a relocatable object in memory and passes the bytes to the linker. The only output of the frontend is the executable. It never invokes the LCB command line.
+
+Build the frontend from the source checkout. On Windows x64 with MSVC use
+
+```powershell
+.\build.ps1 -Msvc -Embedding
+.\build\frontend.exe x86_64-windows build\from-api.exe
+.\build\from-api.exe
+$LASTEXITCODE
+```
+
+On Linux x64 use
+
+```sh
+make -j4 build/frontend
+build/frontend x86_64-linux build/from-api
+./build/from-api
+echo $?
+```
+
+Use `aarch64-linux` on an ARM64 Linux machine. All three outputs should return **42** on their respective systems. You can produce any of the three from the same frontend.
+
+The reusable boundary is [`ir_compile_object`](../src/backend.h). This example goes one step further and uses the internal [ELF](../src/link/link.h) and [PE](../src/link/pelink.h) interfaces from the same checkout. They can change between releases. The ELF path adds a startup stub. Win64 uses `main` directly as the PE entry point, equivalent to `--entry main` for this small program.
+
+## Atomic counter
+
+```sh
+python examples/demo.py atomic
+```
+
+The [host](atomic/counter.py) starts four threads and passes the address of the same 32-bit counter to [a native function](atomic/counter.ir). Each thread adds one 250,000 times. Relaxed ordering is enough because the threads share only this counter and the host reads it after joining them. The driver requires a final value of **1,000,000** at both `-O0` and `-O1`.
+
 ## Cross-compilation
 
 ```sh

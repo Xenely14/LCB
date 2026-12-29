@@ -72,13 +72,20 @@ def portable(host):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("example", choices=["portable", "ownership", "mandelbrot", "raytrace"])
+    parser.add_argument("example", choices=["portable", "atomic", "ownership", "mandelbrot", "raytrace"])
     parser.add_argument("--run", metavar="TARGET", help="run portable outputs matching the OS and Python ABI")
+    parser.add_argument("--bench", action="store_true", help="compare -O0 and -O1 on a CPU renderer")
     args = parser.parse_args()
+    if args.bench and args.example not in ("mandelbrot", "raytrace"):
+        parser.error("--bench needs a CPU renderer")
     if args.run and args.example != "portable":
         parser.error("--run is only valid for portable")
     if args.example == "portable":
         portable(args.run)
+    elif args.example == "atomic":
+        from atomic.counter import check
+        for level in ("-O0", "-O1"):
+            check(library("atomic", "counter.ir", level))
     elif args.example == "ownership":
         from ownership.probe import check
         if not __debug__:
@@ -92,7 +99,9 @@ def main():
         views = {"mandelbrot": (-0.74336, 0.13123, 0.0027, 480, 2690),
                  "raytrace": (1.51, -0.10, 1.14, 5, 2)}
         output = BUILD / (args.example + ".png")
-        render(library(args.example, "render.ir"), output, 1280, 720, views[args.example])
+        levels = ("-O0", "-O1") if args.bench else ("-O1",)
+        libraries = [library(args.example, "render.ir", level) for level in levels]
+        render(libraries, output, 1280, 720, views[args.example])
         print(output)
 
 

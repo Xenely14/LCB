@@ -1,0 +1,15 @@
+# Multiple threads increment one host-owned counter. No other data is published.
+export fn $increment(ptr %counter, i32 %count) {
+@entry:
+    %i = copy i32 0
+    jmp @test
+@test:
+    %more = ult i32 %i, %count
+    br %more, @add, @done
+@add:
+    %previous = atomic add i32 %counter, 1, relaxed
+    %i = add i32 %i, 1
+    jmp @test
+@done:
+    ret
+}

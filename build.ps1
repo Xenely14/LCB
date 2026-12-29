@@ -1,6 +1,6 @@
-﻿# Windows build: .\build.ps1 [-Test] [-Msvc]
+﻿# Windows build: .\build.ps1 [-Test] [-Msvc] [-Embedding]
 # Compiles with zig cc by default, with -Msvc by the Microsoft compiler.
-param([switch]$Msvc, [switch]$Test)
+param([switch]$Msvc, [switch]$Test, [switch]$Embedding)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force build | Out-Null
@@ -39,6 +39,7 @@ function Build-CProgram($name, $main) {
 }
 
 Build-CProgram "lcb" $driverSource
+if ($Embedding) { Build-CProgram "frontend" "examples\embedding\frontend.c" }
 if ($Test) {
     # Use native redirection so PowerShell never decodes the object as text.
     & .\build\lcb.exe --target x86_64-windows --object tests\run\float.ir -o build\file.obj

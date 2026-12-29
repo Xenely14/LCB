@@ -35,6 +35,9 @@ $(OBJDIR)/%.o: src/%.c $(OBJDIR)/flags
 build/lcb: $(OBJECTS) $(OBJDIR)/main.o
 	$(CC) $(CFLAGS) $^ -o $@
 
+build/frontend: $(OBJECTS) examples/embedding/frontend.c
+	$(COMPILE) $^ -o $@
+
 test: check
 	if [ "$$(uname -s)-$$(uname -m)" = Linux-aarch64 ] && [ -z "$(TEST_RUNNER)" ]; then $(MAKE) test-arm64-link; fi
 
