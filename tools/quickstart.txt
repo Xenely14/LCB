@@ -1,0 +1,22 @@
+LCB | Lightweight Compiler Backend
+https://github.com/Xenely14/LCB
+
+Extract the archive and open a terminal in this directory.
+
+Windows PowerShell
+  .\lcb.exe --list-targets
+  .\lcb.exe -O1 --link --standalone answer.ir -o answer.exe
+  .\answer.exe
+  $LASTEXITCODE
+
+Linux
+  ./lcb --list-targets
+  ./lcb -O1 --link --standalone answer.ir -o answer
+  ./answer
+  echo $?
+
+The program returns 42 without printing anything. No compiler or SDK is needed.
+Add --target NAME to generate code for another system. Programs that use
+external libraries need the appropriate files for that target.
+
+See the repository for the IR reference, embedding example and linker guide.
