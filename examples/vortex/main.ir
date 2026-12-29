@@ -1,0 +1,187 @@
+# Two counterposed vortices.
+# $live supplies a 288 x 162 indexed canvas and mouse coordinates (-1 when up).
+extern fn i32 $live(i32, ptr, ptr, ptr)
+const [21 x i32] $palette = [
+  0x080e20, 0x0a213c, 0x0d3453, 0x104768, 0x0e6081, 0x0d7b93, 0x0ea7ac,
+  0x23cac2, 0x5be9d2, 0x94ffe4, 0xe6fffc, 0x26162b, 0x46203c, 0x702845,
+  0x9c3546, 0xc94b46, 0xe96547, 0xff9556, 0xffc677, 0xffe4a9, 0xfff8d8
+]
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  %status = call i32 $live(i32 %argc, ptr %argv,
+    ptr c"LCB / Particle vortices    |    Drag to interact    Space to pause    R to reset", ptr $palette)
+  ret %status
+}
+
+extern fn $step(ptr, isize, f64, f64, f64)
+extern fn $seed(i32)
+extern fn i32 $word()
+extern fn f64 $sin(f64)
+extern fn f64 $cos(f64)
+extern fn f64 $sqrt(f64)
+extern fn f64 $log(f64)
+
+type :Particle = struct { f64, f64 }
+data [1100 x :Particle] $points = zero
+data i32 $tick = 0
+
+# Form a uniform double from 27 + 26 random bits.
+fn f64 $uniform() {
+@entry:
+  %a = call i32 $word()
+  %b = call i32 $word()
+  %a = lshr i32 %a, 5
+  %b = lshr i32 %b, 6
+  %hi = sitofp i32 %a to f64
+  %lo = sitofp i32 %b to f64
+  %x = fmul f64 %hi, 67108864.0
+  %x = fadd f64 %x, %lo
+  %x = fdiv f64 %x, 9007199254740992.0
+  ret %x
+}
+
+export fn $reset() {
+@entry:
+  call $seed(i32 12)
+  store i32 0, $tick
+  %i = copy isize 0
+  %spare = copy f64 0.0
+  jmp @point
+@point:
+  %u = call f64 $uniform()
+  %radius = fmul f64 %u, 68.0
+  %radius = fadd f64 %radius, 6.0
+  %odd = trunc isize %i to i1
+  %noise = copy f64 %spare
+  br %odd, @place, @pair
+@pair:
+  # Box-Muller supplies two angular offsets per pair of particles.
+  %u = call f64 $uniform()
+  %angle = fmul f64 %u, 6.283185307179586
+  %u = call f64 $uniform()
+  %u = fsub f64 1.0, %u
+  %v = call f64 $log(f64 %u)
+  %v = fmul f64 %v, -2.0
+  %scale = call f64 $sqrt(f64 %v)
+  %c = call f64 $cos(f64 %angle)
+  %s = call f64 $sin(f64 %angle)
+  %noise = fmul f64 %c, %scale
+  %spare = fmul f64 %s, %scale
+  jmp @place
+@place:
+  %arm = and isize %i, 2
+  %flip = ne isize %arm, 0
+  %phase = select f64 %flip, 3.141592653589793, 0.0
+  %theta = fmul f64 %radius, 0.049
+  %theta = fadd f64 %phase, %theta
+  %jitter = fmul f64 %noise, 0.34
+  %theta = fadd f64 %theta, %jitter
+  %c = call f64 $cos(f64 %theta)
+  %s = call f64 $sin(f64 %theta)
+  %cx = select f64 %odd, 88.0, 200.0
+  %x = fmul f64 %radius, %c
+  %x = fadd f64 %x, %cx
+  %y = fmul f64 %radius, %s
+  %y = fadd f64 %y, 81.0
+  %p = elemptr :Particle $points, %i
+  %q = fieldptr :Particle %p, 1
+  store f64 %x, %p
+  store f64 %y, %q
+  %i = add isize %i, 1
+  %more = ult isize %i, 1100
+  br %more, @point, @done
+@done:
+  ret
+}
+
+fn $paint_points(ptr %image, i8 %brightness) {
+@entry:
+  %i = copy isize 0
+  jmp @point
+@point:
+  %p = elemptr :Particle $points, %i
+  %q = fieldptr :Particle %p, 1
+  %fx = load f64 %p
+  %fy = load f64 %q
+  %x = fptosi f64 %fx to isize
+  %y = fptosi f64 %fy to isize
+  %inside_x = ult isize %x, 288
+  %inside_y = ult isize %y, 162
+  %visible = and i1 %inside_x, %inside_y
+  br %visible, @draw, @next
+@draw:
+  %row = mul isize %y, 288
+  %offset = add isize %row, %x
+  %pixel = ptradd %image, %offset
+  %odd = trunc isize %i to i1
+  %base = select i8 %odd, 8, 18
+  %color = add i8 %base, %brightness
+  store i8 %color, %pixel
+  jmp @next
+@next:
+  %i = add isize %i, 1
+  %more = ult isize %i, 1100
+  br %more, @point, @done
+@done:
+  ret
+}
+
+export fn $advance(ptr %image, i32 %x, i32 %y) {
+@entry:
+  %time = load i32 $tick
+  %held = sge i32 %x, 0
+  jmp @center
+@center:
+  br %held, @drag, @automatic
+@drag:
+  %cx = sitofp i32 %x to f64
+  %cy = sitofp i32 %y to f64
+  jmp @begin
+@automatic:
+  %t = uitofp i32 %time to f64
+  %u = fmul f64 %t, 0.08
+  %v = fmul f64 %t, 0.06
+  %u = call f64 $sin(f64 %u)
+  %v = call f64 $sin(f64 %v)
+  %u = fmul f64 %u, 6.0
+  %v = fmul f64 %v, 14.0
+  %cx = fadd f64 %u, 88.0
+  %cy = fadd f64 %v, 81.0
+  jmp @begin
+@begin:
+  %mx = fsub f64 288.0, %cx
+  %my = fsub f64 162.0, %cy
+  %i = copy isize 0
+  jmp @fade
+@fade:
+  %pixel = ptradd %image, %i
+  %color = load i8 %pixel
+  %dark = eq i8 %color, 0
+  %last = eq i8 %color, 11
+  %clear = or i1 %dark, %last
+  %dim = sub i8 %color, 1
+  %dim = select i8 %clear, 0, %dim
+  store i8 %dim, %pixel
+  %i = add isize %i, 1
+  %more = ult isize %i, 46656
+  br %more, @fade, @start
+@start:
+  %sub = copy i8 0
+  jmp @rotate
+@rotate:
+  call $step(ptr $points, isize 1100, f64 %cx, f64 %cy, f64 27.0)
+  call $step(ptr $points, isize 1100, f64 %mx, f64 %my, f64 27.0)
+  call $paint_points(ptr %image, i8 %sub)
+  %sub = add i8 %sub, 1
+  %again = ult i8 %sub, 3
+  br %again, @rotate, @warmup
+@warmup:
+  # Fill the trails before the first frame.
+  %time = add i32 %time, 1
+  %early = ult i32 %time, 10
+  br %early, @center, @done
+@done:
+  store i32 %time, $tick
+  ret
+}

@@ -1,0 +1,93 @@
+# MT19937 with a one-word key, shared by the labyrinth and the vortex.
+# Keep the original point distribution and maze layout across hosts.
+data [624 x i32] $state = zero
+data isize $cursor = 0
+
+fn i32 $scramble(i32 %prev, i32 %factor) inline {
+@entry:
+  %high = lshr i32 %prev, 30
+  %x = xor i32 %prev, %high
+  %y = mul i32 %x, %factor
+  ret %y
+}
+
+export fn $seed(i32 %key) {
+@entry:
+  %prev = copy i32 19650218
+  store i32 %prev, $state
+  %i = copy isize 1
+  jmp @fill
+@fill:
+  %slot = elemptr i32 $state, %i
+  %idx = trunc isize %i to i32
+  %x = call i32 $scramble(i32 %prev, i32 1812433253)
+  %prev = add i32 %x, %idx
+  store i32 %prev, %slot
+  %i = add isize %i, 1
+  %more = ult isize %i, 624
+  br %more, @fill, @start
+@start:
+  %prev = load i32 $state
+  %i = copy isize 1
+  %n = copy i32 0
+  jmp @mix
+@mix:
+  # First pass mixes the key 624 times. Second pass subtracts 623 indices.
+  %first = ult i32 %n, 624
+  %factor = select i32 %first, 1664525, 1566083941
+  %idx = trunc isize %i to i32
+  %neg = sub i32 0, %idx
+  %delta = select i32 %first, %key, %neg
+  %slot = elemptr i32 $state, %i
+  %value = load i32 %slot
+  %x = call i32 $scramble(i32 %prev, i32 %factor)
+  %mixed = xor i32 %x, %value
+  %prev = add i32 %mixed, %delta
+  store i32 %prev, %slot
+  %i = add isize %i, 1
+  %wrap = eq isize %i, 624
+  %i = select isize %wrap, 1, %i
+  %n = add i32 %n, 1
+  %more = ult i32 %n, 1247
+  br %more, @mix, @done
+@done:
+  store i32 0x80000000, $state
+  store isize 0, $cursor
+  ret
+}
+
+export fn i32 $word() {
+@entry:
+  %i = load isize $cursor
+  %next = add isize %i, 1
+  %next = urem isize %next, 624
+  store isize %next, $cursor
+  %far = add isize %i, 397
+  %far = urem isize %far, 624
+  %here = elemptr i32 $state, %i
+  %p = elemptr i32 $state, %next
+  %q = elemptr i32 $state, %far
+  %a = load i32 %here
+  %b = load i32 %p
+  %c = load i32 %q
+  %top = and i32 %a, 0x80000000
+  %low = and i32 %b, 0x7fffffff
+  %pair = or i32 %top, %low
+  %odd = trunc i32 %pair to i1
+  %bias = select i32 %odd, 0x9908b0df, 0
+  %half = lshr i32 %pair, 1
+  %x = xor i32 %c, %half
+  %x = xor i32 %x, %bias
+  store i32 %x, %here
+  %t = lshr i32 %x, 11
+  %x = xor i32 %x, %t
+  %t = shl i32 %x, 7
+  %t = and i32 %t, 0x9d2c5680
+  %x = xor i32 %x, %t
+  %t = shl i32 %x, 15
+  %t = and i32 %t, 0xefc60000
+  %x = xor i32 %x, %t
+  %t = lshr i32 %x, 18
+  %x = xor i32 %x, %t
+  ret %x
+}

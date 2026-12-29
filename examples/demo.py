@@ -79,9 +79,9 @@ def interactive(name, gif):
     if not program.is_file():
         if WINDOWS:
             shell = shutil.which("pwsh") or "powershell.exe"
-            cmd = [shell, "-NoProfile", "-File", HERE / "live/build.ps1"]
+            cmd = [shell, "-NoProfile", "-File", HERE / "live/build.ps1", "-Examples", name]
         else:
-            cmd = ["make", "live"]
+            cmd = ["make", "build/live/" + name]
         subprocess.run(cmd, check=True, cwd=HERE.parent)
     if not gif:
         subprocess.run([program], check=True)

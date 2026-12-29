@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Backend = (Join-Path $PSScriptRoot '../../build/lcb.exe'),
-    [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build')
+    [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build'),
+    [string]$SourceDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,18 +45,26 @@ $staticLibrary = Join-Path $libraryPaths 'raylib.lib'
 $dll = Join-Path $BuildDirectory 'raylib.dll'
 Copy-Item -LiteralPath (Join-Path $libraryPaths 'raylib.dll') -Destination $dll
 
-$scene = Join-Path $BuildDirectory 'cube.obj'
-& $Backend --target x86_64-windows --object -O1 (Join-Path $PSScriptRoot 'cube.ir') -o $scene
-if ($LASTEXITCODE) { throw 'The backend could not compile the cube IR.' }
+if (-not $SourceDirectory) {
+    $scene = Join-Path $BuildDirectory 'cube.obj'
+    & $Backend --target x86_64-windows --object -O1 (Join-Path $PSScriptRoot 'cube.ir') -o $scene
+    if ($LASTEXITCODE) { throw 'The backend could not compile the cube IR.' }
+}
 
 foreach ($build in @(
     @{ Name = 'Static'; IR = 'static.ir'; Link = @($staticLibrary) + $graphics },
     @{ Name = 'Dynamic'; IR = 'dynamic.ir'; Link = @((Join-Path $libraryPaths 'raylibdll.lib')) }
 )) {
-    $exe = Join-Path $BuildDirectory "cube-$($build.Name.ToLowerInvariant()).exe"
+    $name = "cube-$($build.Name.ToLowerInvariant())"
+    $exe = Join-Path $BuildDirectory "$name.exe"
+    if ($SourceDirectory) {
+        $parts = @((Join-Path $SourceDirectory "$name.ir"))
+    } else {
+        $parts = $scene, (Join-Path $PSScriptRoot $build.IR)
+    }
     $dependency = $build.Link
     & $Backend --target x86_64-windows --link -O1 --entry mainCRTStartup `
-        $scene (Join-Path $PSScriptRoot $build.IR) @dependency @linkFlags -o $exe
+        @parts @dependency @linkFlags -o $exe
     if ($LASTEXITCODE) { throw "The backend could not link the $($build.Name) executable." }
     & $editbin /NOLOGO /SUBSYSTEM:WINDOWS $exe
     if ($LASTEXITCODE) { throw "Could not set the Windows GUI subsystem for $exe." }

@@ -67,6 +67,10 @@ The two [CPU renderers](../examples/README.md#cpu-rendering) produced identical 
 
 ## Interactive examples
 
+The [complete IR examples](../examples/README.md#single-file-examples) include seven single-file programs because the cube has two linkage variants. All seven compiled to objects for 13 targets at `-O0` and `-O1` (182 object builds). On Windows x64 both the modular and single-file builds ran all seven programs. The two cube variants each produced distinct initial and later frames. The first frame of each matched its earlier Windows capture.
+
+The five portable programs also ran on Linux ARM64 in both forms. Both hosts wrote identical PNGs through [png.ir](../examples/live/png.ir). The PNG streams use stored DEFLATE blocks and their decoded scanlines match the compressed gallery images.
+
 The [vortex, maze and sand demos](../examples/README.md#interactive-examples) run as native OpenGL executables. The built-in linker produced all three on Windows x64 and ARM64 Linux. Each program ran two sequences of 84 frames, one automatic and one with scripted pointer input. All 504 RGB frames on each host matched the previous Python implementation byte for byte. The original GIFs were also reproduced without changing a byte.
 
 | Host | OpenGL renderer | Framebuffer readback |
@@ -74,11 +78,17 @@ The [vortex, maze and sand demos](../examples/README.md#interactive-examples) ru
 | Windows x64 | AMD Radeon Graphics | 252 automatic frames matched at 864 × 486 |
 | Raspberry Pi 5, ARM64 Linux | Mesa llvmpipe under Xvfb, software rendering | 252 automatic frames matched at 864 × 486 |
 
-The `--check` mode reads the back buffer before swapping and checks every pixel against the nearest-neighbor expansion of the 288 × 162 source. The separate pointer test held the left button for frames 5 through 43 (zero-based), moving to `(5i mod 288, 7i mod 162)` at frame `i`. The input checks also covered a short click, pause, resume and reset.
+The `--check` mode reads the back buffer before swapping and checks every pixel against the nearest-neighbor expansion of the 288 × 162 source. The `--drag FILE` recording held the left button for frames 5 through 43 (zero-based), moving to `(5i mod 288, 7i mod 162)` at frame `i`. The input checks also covered a short click, pause, resume and reset.
 
 The IR kernels were separately linked as shared libraries for all 13 targets at both optimization levels. The original checks compared maze distances against a reference breadth-first search, counted grains before and after each sand step and verified that an isolated vortex preserved the distance of each particle from its center.
 
 ## Reproduce the checks
+
+After [building the gallery](../examples/README.md#build-and-run), run the [pixel checks](../tests/gallery.py) from the repository root. Omit `--gl` to run without a display.
+
+```sh
+python tests/gallery.py --gl
+```
 
 Build [LCB](../README.md#quick-start) and use the repository root as the working directory. Pass only targets your host can execute to `cross.sh`. With no arguments it still builds every target.
 

@@ -13,7 +13,7 @@ Build the LCB driver first. This example also needs MSVC x64 build tools, a Wind
 
 [The build script](build.ps1) downloads the [raylib 6.2 MSVC archive](https://github.com/raysan5/raylib/releases/download/6.2/raylib-6.2_win64_msvc16.zip) on first use and verifies its SHA-256 digest. It caches the package under `examples/raylib/build/vendor/`. See the [raylib license](RAYLIB-LICENSE.txt).
 
-LCB compiles [the scene](cube.ir) once and uses its PE linker for both executables. MSVC's `editbin` sets the Windows GUI subsystem after linking.
+LCB compiles [the scene](cube.ir) once and uses its PE linker for both executables. MSVC's `editbin` sets the Windows GUI subsystem after linking. To build each variant from a single IR file, [export the complete sources](../README.md#single-file-examples) and run `.\examples\raylib\build.ps1 -SourceDirectory build/sources`.
 
 | Program | raylib input | What to keep |
 | --- | --- | --- |

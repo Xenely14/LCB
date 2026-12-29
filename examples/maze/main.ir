@@ -1,0 +1,369 @@
+# Shortest path.
+# $live supplies a 288 x 162 indexed canvas and mouse coordinates (-1 when up).
+extern fn i32 $live(i32, ptr, ptr, ptr)
+const [12 x i32] $palette = [
+  0x081124, 0x27354e, 0x135569, 0x126776, 0x0b8189, 0x10a89d,
+  0x2ed4b8, 0x86fcd2, 0xe1fff4, 0xffb64e, 0xfff2b0, 0xf46958
+]
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  %status = call i32 $live(i32 %argc, ptr %argv,
+    ptr c"LCB / Shortest path    |    Drag to interact    Space to pause    R to reset", ptr $palette)
+  ret %status
+}
+
+extern fn i32 $flood(ptr, ptr, i32, i32)
+extern fn $seed(i32)
+extern fn i32 $word()
+
+# A 47 x 25 grid with a solid outer ring. Start at (1, 23), goal at (45, 1).
+# Reuse the same 1175 entries for the DFS stack, BFS queue and final path.
+const [4 x i32] $directions = [-47, 1, 47, -1]
+data [1175 x i32] $grid = zero
+data [1175 x i32] $path = zero
+data i32 $length = 0
+data i32 $farthest = 0
+data i32 $tick = 0
+
+fn ptr $cell(i32 %i) inline {
+@entry:
+  %index = zext i32 %i to isize
+  %p = elemptr i32 $grid, %index
+  ret %p
+}
+
+fn ptr $slot(i32 %i) inline {
+@entry:
+  %index = zext i32 %i to isize
+  %p = elemptr i32 $path, %index
+  ret %p
+}
+
+# Use the high bits and reject out-of-range values for an unbiased choice.
+fn i32 $choose(i32 %count) {
+@entry:
+  %shift = clz i32 %count
+  jmp @take
+@take:
+  %r = call i32 $word()
+  %r = lshr i32 %r, %shift
+  %valid = ult i32 %r, %count
+  br %valid, @done, @take
+@done:
+  ret %r
+}
+
+# Every reachable cell except the start has a neighbor one step closer.
+fn $trace(i32 %goal) {
+@entry:
+  store i32 0, $tick
+  %n = copy i32 0
+  jmp @visit
+@visit:
+  %out = call ptr $slot(i32 %n)
+  store i32 %goal, %out
+  %n = add i32 %n, 1
+  %at_start = eq i32 %goal, 1082
+  br %at_start, @done, @find
+@find:
+  %center = call ptr $cell(i32 %goal)
+  %value = load i32 %center
+  %wanted = sub i32 %value, 1
+  %k = copy isize 0
+  jmp @neighbor
+@neighbor:
+  %dir = elemptr i32 $directions, %k
+  %d = load i32 %dir
+  %next = add i32 %goal, %d
+  %p = call ptr $cell(i32 %next)
+  %dist = load i32 %p
+  %closer = eq i32 %dist, %wanted
+  br %closer, @follow, @skip
+@skip:
+  %k = add isize %k, 1
+  %more = ult isize %k, 4
+  br %more, @neighbor, @done
+@follow:
+  %goal = copy i32 %next
+  jmp @visit
+@done:
+  store i32 %n, $length
+  ret
+}
+
+export fn $reset() {
+@entry:
+  call $seed(i32 53)
+  memset $grid, 255, 4700
+  %choices = alloca [4 x i32]
+  %start = call ptr $cell(i32 1082)
+  store i32 0, %start
+  store i32 1082, $path
+  %depth = copy i32 1
+  jmp @top
+@top:
+  %last = sub i32 %depth, 1
+  %slot = call ptr $slot(i32 %last)
+  %i = load i32 %slot
+  %count = copy i32 0
+  %k = copy isize 0
+  jmp @neighbor
+@neighbor:
+  # Visit odd cells two steps apart, excluding wraparound at either edge.
+  %dir = elemptr i32 $directions, %k
+  %d = load i32 %dir
+  %stride = mul i32 %d, 2
+  %dest = add i32 %i, %stride
+  %inside = ult i32 %dest, 1175
+  %col = urem i32 %dest, 47
+  %col = sub i32 %col, 1
+  %across = ult i32 %col, 45
+  %ok = and i1 %inside, %across
+  br %ok, @inspect, @next
+@inspect:
+  %target = call ptr $cell(i32 %dest)
+  %value = load i32 %target
+  %wall = slt i32 %value, 0
+  br %wall, @save, @next
+@save:
+  %off = zext i32 %count to isize
+  %choice = elemptr i32 %choices, %off
+  store i32 %d, %choice
+  %count = add i32 %count, 1
+  jmp @next
+@next:
+  %k = add isize %k, 1
+  %more = ult isize %k, 4
+  br %more, @neighbor, @decide
+@decide:
+  %stuck = eq i32 %count, 0
+  br %stuck, @backtrack, @carve
+@backtrack:
+  %depth = sub i32 %depth, 1
+  %again = ne i32 %depth, 0
+  br %again, @top, @open
+@carve:
+  %index = call i32 $choose(i32 %count)
+  %off = zext i32 %index to isize
+  %choice = elemptr i32 %choices, %off
+  %d = load i32 %choice
+  %mid = add i32 %i, %d
+  %dest = add i32 %mid, %d
+  %wall_cell = call ptr $cell(i32 %mid)
+  %target = call ptr $cell(i32 %dest)
+  store i32 0, %wall_cell
+  store i32 0, %target
+  %slot = call ptr $slot(i32 %depth)
+  store i32 %dest, %slot
+  %depth = add i32 %depth, 1
+  jmp @top
+@open:
+  # Cut a few extra passages so a destination can have multiple routes.
+  %n = copy i32 34
+  jmp @sample
+@sample:
+  %x = call i32 $choose(i32 45)
+  %y = call i32 $choose(i32 23)
+  %parity = xor i32 %x, %y
+  %odd = trunc i32 %parity to i1
+  br %odd, @cut, @continue
+@cut:
+  %row = mul i32 %y, 47
+  %i = add i32 %row, %x
+  %i = add i32 %i, 48
+  %hole = call ptr $cell(i32 %i)
+  store i32 0, %hole
+  jmp @continue
+@continue:
+  %n = sub i32 %n, 1
+  %another = ne i32 %n, 0
+  br %another, @sample, @solve
+@solve:
+  %distance = call i32 $flood(ptr $grid, ptr $path, i32 47, i32 1082)
+  store i32 %distance, $farthest
+  call $trace(i32 92)
+  ret
+}
+
+# Centers of 6 x 6 cells, with a 3-pixel left and 6-pixel top margin.
+fn i32 $center_x(i32 %i) inline {
+@entry:
+  %x = urem i32 %i, 47
+  %x = mul i32 %x, 6
+  %x = add i32 %x, 6
+  ret %x
+}
+
+fn i32 $center_y(i32 %i) inline {
+@entry:
+  %y = udiv i32 %i, 47
+  %y = mul i32 %y, 6
+  %y = add i32 %y, 9
+  ret %y
+}
+
+fn isize $offset(i32 %i) inline {
+@entry:
+  %x = call i32 $center_x(i32 %i)
+  %y = call i32 $center_y(i32 %i)
+  %row = mul i32 %y, 288
+  %pos = add i32 %row, %x
+  %pos_size = zext i32 %pos to isize
+  ret %pos_size
+}
+
+fn $pick(i32 %x, i32 %y) {
+@entry:
+  %best = copy i32 1082
+  %nearest = copy i32 109188
+  %i = copy i32 0
+  jmp @test
+@test:
+  %p = call ptr $cell(i32 %i)
+  %value = load i32 %p
+  %reachable = sgt i32 %value, 0
+  br %reachable, @measure, @next
+@measure:
+  %cx = call i32 $center_x(i32 %i)
+  %cy = call i32 $center_y(i32 %i)
+  %dx = sub i32 %cx, %x
+  %dy = sub i32 %cy, %y
+  %xx = mul i32 %dx, %dx
+  %yy = mul i32 %dy, %dy
+  %distance = add i32 %xx, %yy
+  %closer = ult i32 %distance, %nearest
+  %nearest = select i32 %closer, %distance, %nearest
+  %best = select i32 %closer, %i, %best
+  jmp @next
+@next:
+  %i = add i32 %i, 1
+  %more = ult i32 %i, 1175
+  br %more, @test, @compare
+@compare:
+  %old = load i32 $path
+  %changed = ne i32 %best, %old
+  br %changed, @trace, @done
+@trace:
+  call $trace(i32 %best)
+  jmp @done
+@done:
+  ret
+}
+
+const [9 x isize] $radii = [2, 3, 4, 4, 4, 4, 4, 3, 2]
+
+fn $marker(ptr %image, i32 %cell, i8 %color) {
+@entry:
+  %center = call isize $offset(i32 %cell)
+  %top = sub isize %center, 1152
+  %row = ptradd %image, %top
+  %i = copy isize 0
+  jmp @line
+@line:
+  %slot = elemptr isize $radii, %i
+  %r = load isize %slot
+  %left = sub isize 0, %r
+  %dst = ptradd %row, %left
+  %width = mul isize %r, 2
+  %width = add isize %width, 1
+  memset %dst, %color, %width
+  %row = ptradd %row, 288
+  %i = add isize %i, 1
+  %more = ult isize %i, 9
+  br %more, @line, @done
+@done:
+  ret
+}
+
+export fn $advance(ptr %image, i32 %x, i32 %y) {
+@entry:
+  %cells = alloca [1175 x i8]
+  %held = sge i32 %x, 0
+  br %held, @drag, @wave
+@drag:
+  call $pick(i32 %x, i32 %y)
+  jmp @wave
+@wave:
+  # First 36 frames illuminate corridors in order of distance from the start.
+  %t = load i32 $tick
+  %early = ult i32 %t, 36
+  %phase = add i32 %t, 8
+  %phase = select i32 %early, %phase, 44
+  %total = load i32 $farthest
+  %total = add i32 %total, 12
+  %wave = mul i32 %total, %phase
+  %wave = udiv i32 %wave, 44
+  %i = copy i32 0
+  jmp @colors
+@colors:
+  %p = call ptr $cell(i32 %i)
+  %distance = load i32 %p
+  %age = sub i32 %wave, %distance
+  %wall = slt i32 %distance, 0
+  %unseen = slt i32 %age, 0
+  %old = sge i32 %age, 12
+  %fade = lshr i32 %age, 1
+  %fade = sub i32 8, %fade
+  %tone = select i32 %old, 2, %fade
+  %tone = select i32 %unseen, 1, %tone
+  %tone = select i32 %wall, 0, %tone
+  %index = zext i32 %i to isize
+  %out = ptradd %cells, %index
+  %color = trunc i32 %tone to i8
+  store i8 %color, %out
+  %i = add i32 %i, 1
+  %more = ult i32 %i, 1175
+  br %more, @colors, @route
+@route:
+  # Then draw a gold trail back from the chosen goal over 31 frames.
+  %length = load i32 $length
+  %time = sub i32 %t, 36
+  %time = mul i32 %time, %length
+  %limit = sdiv i32 %time, 31
+  %full = sgt i32 %limit, %length
+  %limit = select i32 %full, %length, %limit
+  %i = copy i32 0
+  jmp @test
+@test:
+  %next = slt i32 %i, %limit
+  br %next, @highlight, @paint
+@highlight:
+  %slot = call ptr $slot(i32 %i)
+  %cell = load i32 %slot
+  %pos = zext i32 %cell to isize
+  %out = ptradd %cells, %pos
+  store i8 9, %out
+  %i = add i32 %i, 1
+  jmp @test
+@paint:
+  %i = copy i32 0
+  jmp @tile
+@tile:
+  %index = zext i32 %i to isize
+  %src = ptradd %cells, %index
+  %color = load i8 %src
+  %center = call isize $offset(i32 %i)
+  %start = sub isize %center, 867
+  %row = ptradd %image, %start
+  %lines = copy i32 6
+  jmp @line
+@line:
+  memset %row, %color, 6
+  %row = ptradd %row, 288
+  %lines = sub i32 %lines, 1
+  %more = ne i32 %lines, 0
+  br %more, @line, @next
+@next:
+  %i = add i32 %i, 1
+  %more = ult i32 %i, 1175
+  br %more, @tile, @finish
+@finish:
+  %goal = load i32 $path
+  call $marker(ptr %image, i32 1082, i8 10)
+  call $marker(ptr %image, i32 %goal, i8 11)
+  %t = add i32 %t, 1
+  %t = urem i32 %t, 84
+  store i32 %t, $tick
+  ret
+}

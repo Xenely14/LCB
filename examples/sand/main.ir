@@ -1,0 +1,172 @@
+# Falling sand.
+# $live supplies a 288 x 162 indexed canvas and mouse coordinates (-1 when up).
+extern fn i32 $live(i32, ptr, ptr, ptr)
+const [10 x i32] $palette = [
+  0x10142c, 0x7587ac, 0xffe281, 0xffad49, 0xff7538,
+  0xf64954, 0xe63779, 0xba3e93, 0x943ab4, 0x6f60dd
+]
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  %status = call i32 $live(i32 %argc, ptr %argv,
+    ptr c"LCB / Falling sand    |    Drag to interact    Space to pause    R to reset", ptr $palette)
+  ret %status
+}
+
+extern fn $step(ptr, isize, isize, i32)
+extern fn f64 $sin(f64)
+extern fn f64 $round(f64)
+
+# The simulation has 144 x 81 cells. Each cell covers a 2 x 2 square.
+data [11664 x i8] $grid = zero
+data i32 $tick = 0
+
+fn $rock(i32 %cx, i32 %cy, i32 %radius) {
+@entry:
+  %dx = sub i32 0, %radius
+  jmp @column
+@column:
+  %negative = slt i32 %dx, 0
+  %opposite = sub i32 0, %dx
+  %distance = select i32 %negative, %opposite, %dx
+  %slope = lshr i32 %distance, 1
+  %y = add i32 %cy, %slope
+  %x = add i32 %cx, %dx
+  %row = mul i32 %y, 144
+  %index = add i32 %row, %x
+  %offset = zext i32 %index to isize
+  %p = ptradd $grid, %offset
+  %q = ptradd %p, 144
+  store i8 1, %p
+  store i8 1, %q
+  %dx = add i32 %dx, 1
+  %more = sle i32 %dx, %radius
+  br %more, @column, @done
+@done:
+  ret
+}
+
+export fn $reset() {
+@entry:
+  store i32 0, $tick
+  memset $grid, 0, 11664
+  memset $grid, 1, 144
+  %bottom = ptradd $grid, 11520
+  memset %bottom, 1, 144
+  %offset = copy isize 144
+  jmp @walls
+@walls:
+  %left = ptradd $grid, %offset
+  %right = ptradd %left, 143
+  store i8 1, %left
+  store i8 1, %right
+  %offset = add isize %offset, 144
+  %more = ult isize %offset, 11520
+  br %more, @walls, @rocks
+@rocks:
+  call $rock(i32 30, i32 18, i32 9)
+  call $rock(i32 72, i32 13, i32 9)
+  call $rock(i32 113, i32 18, i32 9)
+  call $rock(i32 50, i32 36, i32 8)
+  call $rock(i32 93, i32 36, i32 8)
+  call $rock(i32 72, i32 50, i32 8)
+  ret
+}
+
+# A stream is five grains wide. Leave occupied cells and the border intact.
+fn $pour(i32 %x, i32 %y, i32 %phase) {
+@entry:
+  %top = sub i32 %y, 1
+  %inside = ult i32 %top, 79
+  br %inside, @begin, @done
+@begin:
+  %tone = and i32 %phase, 7
+  %tone = add i32 %tone, 2
+  %grain = trunc i32 %tone to i8
+  %row = mul i32 %y, 144
+  %col = sub i32 %x, 2
+  %end = add i32 %x, 2
+  jmp @column
+@column:
+  %left = sub i32 %col, 1
+  %in_bounds = ult i32 %left, 142
+  br %in_bounds, @test, @next
+@test:
+  %index = add i32 %row, %col
+  %offset = zext i32 %index to isize
+  %p = ptradd $grid, %offset
+  %cell = load i8 %p
+  %empty = eq i8 %cell, 0
+  br %empty, @fill, @next
+@fill:
+  store i8 %grain, %p
+  jmp @next
+@next:
+  %col = add i32 %col, 1
+  %more = sle i32 %col, %end
+  br %more, @column, @done
+@done:
+  ret
+}
+
+export fn $advance(ptr %image, i32 %x, i32 %y) {
+@entry:
+  %time = load i32 $tick
+  # Warm up with 128 extra steps so the first grains reach the floor.
+  %first = eq i32 %time, 0
+  %steps = select i32 %first, 132, 4
+  %held = sge i32 %x, 0
+  jmp @emit
+@emit:
+  %phase = udiv i32 %time, 39
+  br %held, @drag, @automatic
+@drag:
+  %col = lshr i32 %x, 1
+  %row = lshr i32 %y, 1
+  call $pour(i32 %col, i32 %row, i32 %phase)
+  jmp @fall
+@automatic:
+  %t = uitofp i32 %time to f64
+  %angle = fmul f64 %t, 0.045
+  %wave = call f64 $sin(f64 %angle)
+  %amp = fmul f64 %wave, 8.0
+  %rounded = call f64 $round(f64 %amp)
+  %dx = fptosi f64 %rounded to i32
+  %a = add i32 30, %dx
+  %b = sub i32 72, %dx
+  %c = add i32 113, %dx
+  %p1 = add i32 %phase, 2
+  %p2 = add i32 %phase, 4
+  call $pour(i32 %a, i32 2, i32 %phase)
+  call $pour(i32 %b, i32 2, i32 %p1)
+  call $pour(i32 %c, i32 2, i32 %p2)
+  jmp @fall
+@fall:
+  call $step(ptr $grid, isize 144, isize 81, i32 %time)
+  %time = add i32 %time, 1
+  %steps = sub i32 %steps, 1
+  %more = ne i32 %steps, 0
+  br %more, @emit, @start
+@start:
+  store i32 %time, $tick
+  %i = copy isize 0
+  jmp @paint
+@paint:
+  %src = ptradd $grid, %i
+  %color = load i8 %src
+  %pair = zext i8 %color to i16
+  %pair = mul i16 %pair, 257
+  %ycell = udiv isize %i, 144
+  %xcell = urem isize %i, 144
+  %line = mul isize %ycell, 288
+  %pos = add isize %line, %xcell
+  %upper = elemptr i16 %image, %pos
+  %lower = ptradd %upper, 288
+  store i16 %pair, %upper align 1
+  store i16 %pair, %lower align 1
+  %i = add isize %i, 1
+  %again = ult isize %i, 11664
+  br %again, @paint, @done
+@done:
+  ret
+}

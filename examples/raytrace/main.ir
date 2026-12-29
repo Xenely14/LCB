@@ -1,0 +1,13 @@
+# Camera height, tilt, span, reflection depth and samples per axis.
+# An optional first argument sets the output path.
+extern fn $render(ptr, i32, i32, f64, f64, f64, i32, i32)
+extern fn i32 $save_png(ptr, ptr, i32, ptr)
+data [720 x [3841 x i8]] $pixels = zero
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  call $render(ptr $pixels, i32 1280, i32 720,
+    f64 1.51, f64 -0.10, f64 1.14, i32 5, i32 2)
+  %status = call i32 $save_png(ptr $pixels, ptr c"raytrace.png", i32 %argc, ptr %argv)
+  ret %status
+}

@@ -10,9 +10,9 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
 
 <table>
   <tr>
-    <th width="33%"><a href="examples/vortex/step.ir">Particle vortices</a></th>
-    <th width="33%"><a href="examples/maze/flood.ir">Shortest path</a></th>
-    <th width="33%"><a href="examples/sand/step.ir">Falling sand</a></th>
+    <th width="33%"><a href="examples/vortex/main.ir">Particle vortices</a></th>
+    <th width="33%"><a href="examples/maze/main.ir">Shortest path</a></th>
+    <th width="33%"><a href="examples/sand/main.ir">Falling sand</a></th>
   </tr>
   <tr>
     <td><a href="examples/README.md#particle-vortices"><img alt="Cyan and gold particles circulating in two interacting vortices" src="docs/assets/vortex.gif"></a></td>
@@ -20,9 +20,9 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
     <td><a href="examples/README.md#falling-sand"><img alt="Three streams of colored sand flow around obstacles and form layers" src="docs/assets/sand.gif"></a></td>
   </tr>
   <tr>
-    <th><a href="examples/raytrace/render.ir">CPU ray tracer</a></th>
-    <th><a href="examples/mandelbrot/render.ir">Mandelbrot set</a></th>
-    <th><a href="examples/raylib">raylib cube</a></th>
+    <th><a href="examples/raytrace/main.ir">CPU ray tracer</a></th>
+    <th><a href="examples/mandelbrot/main.ir">Mandelbrot set</a></th>
+    <th><a href="examples/raylib/cube.ir">raylib cube</a></th>
   </tr>
   <tr>
     <td><a href="docs/assets/raytrace.png"><img alt="Four reflective spheres on a tiled floor" src="docs/assets/raytrace.png"></a></td>
@@ -31,30 +31,32 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
   </tr>
 </table>
 
-The first row shows three **native OpenGL programs**. LCB compiles the simulation kernels and links the executables on Windows x64 and Linux. C code prepares a 288 × 162 RGB frame. [OpenGL](examples/live/window.c) draws it at exactly 3× scale using nearest-neighbor sampling. GLFW handles the window and input. No Python runtime is required.
+All six programs are written in **LCB IR**, from `main` to the drawing calls or the PNG writer. The titles above link to the entry points. [Explore the source modules](examples/README.md#gallery-source-code) or [export one complete .ir file per program](examples/README.md#single-file-examples).
 
-On Windows x64 with [LCB](#quick-start), MSVC and the Windows SDK, run these commands in PowerShell 7 from the repository root to build all three and launch one.
+The first row calls GLFW and OpenGL directly from [window.ir](examples/live/window.ir). Drag to move the vortices, pick a destination or pour sand. **Space** pauses, **R** resets and **Esc** closes the window.
+
+On Windows x64, put [LCB](#quick-start) in `build/lcb.exe`. With MSVC and the Windows SDK installed, run these commands from the repository root in PowerShell 7.
 
 ```powershell
 .\examples\live\build.ps1
 .\build\live\vortex.exe
 ```
 
-On Linux with GLFW and OpenGL development files, run `make live` and `./build/live/vortex`. Replace `vortex` with `maze` or `sand` to try the other scenes.
-
-**Drag** to move the vortices, pick a destination or pour sand. **Space** pauses, **R** resets and **Esc** closes the window. [Build details and pixel checks](examples/README.md#interactive-examples) · [Record a GIF](examples/README.md#record-a-gif).
+On Linux with glibc, install the GLFW and OpenGL development libraries, then run `make -j4 live` and `./build/live/vortex`. Replace `vortex` with `maze` or `sand` to try the other two. [Check the pixels](examples/README.md#check-the-pixels) · [Record a GIF](examples/README.md#record-a-gif)
 
 <details>
 <summary>Render the two still images or build both Windows versions of the cube</summary>
 
-The [ray tracer](examples/raytrace/render.ir) computes reflections and soft shadows. The [fractal renderer](examples/mandelbrot/render.ir) uses double precision. Both write a 1280 × 720 image under `build/`.
+The same build produces the [ray tracer](examples/raytrace/render.ir) and [Mandelbrot renderer](examples/mandelbrot/render.ir). Both save a 1280 × 720 RGB image through [png.ir](examples/live/png.ir). On Windows, run
 
-```sh
-python examples/demo.py raytrace
-python examples/demo.py mandelbrot
+```powershell
+.\build\live\raytrace.exe build/raytrace.png
+.\build\live\mandelbrot.exe build/mandelbrot.png
 ```
 
-On Windows x64, the [raylib example](examples/raylib) links the same scene against a static library and a DLL. The build script needs MSVC and the Windows SDK.
+On Linux, `make stills` builds just these two programs without GLFW. Run `./build/live/raytrace build/raytrace.png` or `./build/live/mandelbrot build/mandelbrot.png`.
+
+The [raylib example](examples/raylib) links the same scene against a static library and a DLL on Windows x64.
 
 ```powershell
 .\examples\raylib\build.ps1

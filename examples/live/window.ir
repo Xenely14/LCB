@@ -1,0 +1,464 @@
+# Common host for maze, vortex and sand. Each scene supplies these two functions
+# and passes a title and an array of 0xRRGGBB colors to $live from its own main.
+extern fn $reset()
+extern fn $advance(ptr, i32, i32)
+extern fn ptr $fopen(ptr, ptr)
+extern fn isize $fwrite(ptr, isize, isize, ptr)
+extern fn i32 $fclose(ptr)
+extern fn i32 $strcmp(ptr, ptr)
+extern fn i32 $puts(ptr)
+
+# 288 x 162 palette indices and packed RGB bytes, top row first.
+data [46656 x i8] $canvas = zero
+data [139968 x i8] $rgb = zero
+data i32 $mouse_x = -1
+data i32 $mouse_y = 0
+data i1 $pressed = false
+data i1 $pending = false
+data i1 $paused = false
+data i1 $restart = false
+
+fn $start() {
+@entry:
+  memset $canvas, 0, 46656
+  store i32 -1, $mouse_x
+  store i1 false, $pending
+  store i1 false, $paused
+  store i1 false, $restart
+  call $reset()
+  ret
+}
+
+fn $frame(ptr %colors) {
+@entry:
+  %x = load i32 $mouse_x
+  %y = load i32 $mouse_y
+  call $advance(ptr $canvas, i32 %x, i32 %y)
+  store i1 false, $pending
+  %held = load i1 $pressed
+  %x = select i32 %held, %x, -1
+  store i32 %x, $mouse_x
+  %i = copy isize 0
+  %out = copy ptr $rgb
+  jmp @pixel
+@pixel:
+  %src = ptradd $canvas, %i
+  %index = load i8 %src
+  %slot = zext i8 %index to isize
+  %p = elemptr i32 %colors, %slot
+  %color = load i32 %p
+  %red = lshr i32 %color, 16
+  %green = lshr i32 %color, 8
+  %r = trunc i32 %red to i8
+  %g = trunc i32 %green to i8
+  %b = trunc i32 %color to i8
+  store i8 %r, %out
+  %out = ptradd %out, 1
+  store i8 %g, %out
+  %out = ptradd %out, 1
+  store i8 %b, %out
+  %out = ptradd %out, 1
+  %i = add isize %i, 1
+  %more = ult isize %i, 46656
+  br %more, @pixel, @done
+@done:
+  ret
+}
+
+# A display-free recording. --drag reproduces a fixed mouse trajectory.
+fn i32 $dump(ptr %file, ptr %colors, i1 %drag) {
+@entry:
+  %stream = call ptr $fopen(ptr %file, ptr c"wb")
+  %opened = ne ptr %stream, null
+  br %opened, @begin, @failed
+@begin:
+  call $start()
+  %i = copy i32 0
+  jmp @loop
+@loop:
+  %elapsed = sub i32 %i, 5
+  %active = ult i32 %elapsed, 39
+  %move = and i1 %drag, %active
+  br %move, @pointer, @test_release
+@test_release:
+  %last = eq i32 %i, 44
+  %release = and i1 %drag, %last
+  br %release, @release, @record
+@release:
+  call $button(ptr null, i32 0, i32 0, i32 0)
+  jmp @record
+@pointer:
+  %x = mul i32 %i, 5
+  %y = mul i32 %i, 7
+  %x = urem i32 %x, 288
+  %y = urem i32 %y, 162
+  %x = mul i32 %x, 3
+  %y = mul i32 %y, 3
+  %px = sitofp i32 %x to f64
+  %py = sitofp i32 %y to f64
+  %px = fadd f64 %px, 0.9
+  %py = fadd f64 %py, 2.25
+  store i1 true, $pressed
+  call $pointer(ptr null, f64 %px, f64 %py)
+  jmp @record
+@record:
+  call $frame(ptr %colors)
+  %n = call isize $fwrite(ptr $rgb, isize 139968, isize 1, ptr %stream)
+  %written = eq isize %n, 1
+  %i = add i32 %i, 1
+  %more = ult i32 %i, 84
+  %again = and i1 %written, %more
+  br %again, @loop, @close
+@close:
+  %status = call i32 $fclose(ptr %stream)
+  %closed = eq i32 %status, 0
+  %ok = and i1 %written, %closed
+  %result = select i32 %ok, 0, 1
+  ret %result
+@failed:
+  ret 1
+}
+
+# GLFW 3 callbacks. Store clicks even when press and release happen within a tick.
+extern fn ptr $glfwSetErrorCallback(ptr)
+extern fn ptr $glfwSetKeyCallback(ptr, ptr)
+extern fn ptr $glfwSetCursorPosCallback(ptr, ptr)
+extern fn ptr $glfwSetMouseButtonCallback(ptr, ptr)
+extern fn $glfwGetCursorPos(ptr, ptr, ptr)
+extern fn $glfwSetWindowShouldClose(ptr, i32)
+
+fn $window_error(i32 %code, ptr %message) {
+@entry:
+  call i32 $puts(ptr %message)
+  ret
+}
+
+fn $keyboard(ptr %window, i32 %key, i32 %scan, i32 %action, i32 %mods) {
+@entry:
+  %press = eq i32 %action, 1
+  br %press, @key, @done
+@key:
+  %esc = eq i32 %key, 256
+  br %esc, @close, @keys
+@close:
+  call $glfwSetWindowShouldClose(ptr %window, i32 1)
+  ret
+@keys:
+  %space = eq i32 %key, 32
+  %r = eq i32 %key, 82
+  %pause = load i1 $paused
+  %pause = xor i1 %pause, %space
+  store i1 %pause, $paused
+  %reset = load i1 $restart
+  %reset = or i1 %reset, %r
+  store i1 %reset, $restart
+  ret
+@done:
+  ret
+}
+
+fn $pointer(ptr %window, f64 %x, f64 %y) {
+@entry:
+  %held = load i1 $pressed
+  %a = fge f64 %x, 0.0
+  %b = flt f64 %x, 864.0
+  %c = fge f64 %y, 0.0
+  %d = flt f64 %y, 486.0
+  %across = and i1 %a, %b
+  %down = and i1 %c, %d
+  %inside = and i1 %across, %down
+  %drag = and i1 %inside, %held
+  br %drag, @move, @done
+@move:
+  %col = fptosi f64 %x to i32
+  %row = fptosi f64 %y to i32
+  %col = udiv i32 %col, 3
+  %row = udiv i32 %row, 3
+  store i32 %col, $mouse_x
+  store i32 %row, $mouse_y
+  store i1 true, $pending
+  ret
+@done:
+  ret
+}
+
+fn $button(ptr %window, i32 %which, i32 %action, i32 %mods) {
+@entry:
+  %px = alloca f64
+  %py = alloca f64
+  %left = eq i32 %which, 0
+  br %left, @event, @done
+@event:
+  %down = eq i32 %action, 1
+  store i1 %down, $pressed
+  br %down, @press, @release
+@press:
+  call $glfwGetCursorPos(ptr %window, ptr %px, ptr %py)
+  %x = load f64 %px
+  %y = load f64 %py
+  call $pointer(ptr %window, f64 %x, f64 %y)
+  ret
+@release:
+  %unseen = load i1 $pending
+  br %unseen, @done, @clear
+@clear:
+  store i32 -1, $mouse_x
+  ret
+@done:
+  ret
+}
+
+# OpenGL 2.1. Upload RGB8 and draw two triangles with the first row at the top.
+extern fn $glViewport(i32, i32, i32, i32)
+extern fn $glDisable(i32)
+extern fn $glEnable(i32)
+extern fn $glTexParameteri(i32, i32, i32)
+extern fn $glTexImage2D(i32, i32, i32, i32, i32, i32, i32, i32, ptr)
+extern fn $glTexSubImage2D(i32, i32, i32, i32, i32, i32, i32, i32, ptr)
+extern fn $glBegin(i32)
+extern fn $glTexCoord2i(i32, i32)
+extern fn $glVertex2i(i32, i32)
+extern fn $glEnd()
+extern fn i32 $glGetError()
+extern fn ptr $glGetString(i32)
+extern fn $glReadPixels(i32, i32, i32, i32, i32, i32, ptr)
+extern fn i32 $memcmp(ptr, ptr, isize)
+
+fn $setup(i32 %width, i32 %height) {
+@entry:
+  call $glViewport(i32 0, i32 0, i32 %width, i32 %height)
+  call $glDisable(i32 0x0bd0)   # GL_DITHER
+  call $glEnable(i32 0x0de1)    # GL_TEXTURE_2D
+  # The minification and magnification filters both use GL_NEAREST.
+  call $glTexParameteri(i32 0x0de1, i32 0x2801, i32 0x2600)
+  call $glTexParameteri(i32 0x0de1, i32 0x2800, i32 0x2600)
+  call $glTexImage2D(i32 0x0de1, i32 0, i32 0x8051, i32 288, i32 162,
+    i32 0, i32 0x1907, i32 0x1401, ptr null)
+  ret
+}
+
+fn $draw() {
+@entry:
+  call $glTexSubImage2D(i32 0x0de1, i32 0, i32 0, i32 0, i32 288, i32 162,
+    i32 0x1907, i32 0x1401, ptr $rgb)
+  call $glBegin(i32 5)          # GL_TRIANGLE_STRIP
+  call $glTexCoord2i(i32 0, i32 0)
+  call $glVertex2i(i32 -1, i32 1)
+  call $glTexCoord2i(i32 0, i32 1)
+  call $glVertex2i(i32 -1, i32 -1)
+  call $glTexCoord2i(i32 1, i32 0)
+  call $glVertex2i(i32 1, i32 1)
+  call $glTexCoord2i(i32 1, i32 1)
+  call $glVertex2i(i32 1, i32 -1)
+  call $glEnd()
+  ret
+}
+
+# Read before swapping. OpenGL returns the bottom row first. Check each pixel
+# in all 864 x 486 positions against its source in the 288 x 162 texture.
+data [1259712 x i8] $back_buffer = zero
+
+fn i1 $matches() {
+@entry:
+  call $glReadPixels(i32 0, i32 0, i32 864, i32 486, i32 0x1907, i32 0x1401, ptr $back_buffer)
+  %error = call i32 $glGetError()
+  %ok = eq i32 %error, 0
+  br %ok, @begin, @failed
+@begin:
+  %actual = copy ptr $back_buffer
+  %y = copy isize 486
+  jmp @row
+@row:
+  %y = sub isize %y, 1
+  %source_row = udiv isize %y, 3
+  %offset = mul isize %source_row, 864
+  %src = ptradd $rgb, %offset
+  %x = copy isize 0
+  jmp @pixel
+@pixel:
+  %source_col = udiv isize %x, 3
+  %pixel = elemptr [3 x i8] %src, %source_col
+  %diff = call i32 $memcmp(ptr %actual, ptr %pixel, isize 3)
+  %equal = eq i32 %diff, 0
+  br %equal, @next, @failed
+@next:
+  %actual = ptradd %actual, 3
+  %x = add isize %x, 1
+  %across = ult isize %x, 864
+  br %across, @pixel, @line
+@line:
+  %more = ne isize %y, 0
+  br %more, @row, @done
+@done:
+  ret true
+@failed:
+  ret false
+}
+
+extern fn i32 $glfwInit()
+extern fn $glfwWindowHint(i32, i32)
+extern fn ptr $glfwCreateWindow(i32, i32, ptr, ptr, ptr)
+extern fn $glfwMakeContextCurrent(ptr)
+extern fn $glfwSwapInterval(i32)
+extern fn $glfwGetFramebufferSize(ptr, ptr, ptr)
+extern fn i32 $glfwWindowShouldClose(ptr)
+extern fn f64 $glfwGetTime()
+extern fn $glfwWaitEventsTimeout(f64)
+extern fn $glfwSwapBuffers(ptr)
+extern fn $glfwWaitEvents()
+extern fn $glfwPollEvents()
+extern fn $glfwTerminate()
+
+fn i32 $run(ptr %window, ptr %colors, i1 %verify) {
+@entry:
+  %pw = alloca i32
+  %ph = alloca i32
+  call $glfwGetFramebufferSize(ptr %window, ptr %pw, ptr %ph)
+  %width = load i32 %pw
+  %height = load i32 %ph
+  %wrong_w = ne i32 %width, 864
+  %wrong_h = ne i32 %height, 486
+  %wrong_size = or i1 %wrong_w, %wrong_h
+  %mismatch = and i1 %verify, %wrong_size
+  br %mismatch, @failed, @setup
+@setup:
+  call ptr $glfwSetKeyCallback(ptr %window, ptr $keyboard)
+  call ptr $glfwSetCursorPosCallback(ptr %window, ptr $pointer)
+  call ptr $glfwSetMouseButtonCallback(ptr %window, ptr $button)
+  call $glfwMakeContextCurrent(ptr %window)
+  call $glfwSwapInterval(i32 0)
+  call $setup(i32 %width, i32 %height)
+  %error = call i32 $glGetError()
+  %ok = eq i32 %error, 0
+  br %ok, @begin, @failed
+@begin:
+  call $start()
+  %next = copy f64 0.0
+  %index = copy i32 0
+  jmp @loop
+@loop:
+  %end = call i32 $glfwWindowShouldClose(ptr %window)
+  %closing = ne i32 %end, 0
+  br %closing, @close, @clock
+@clock:
+  # Wait for the next 50 ms tick without spinning. Reset and checks run immediately.
+  %now = call f64 $glfwGetTime()
+  %wait = fsub f64 %next, %now
+  %early = fgt f64 %wait, 0.0
+  %again = load i1 $restart
+  %immediate = or i1 %again, %verify
+  %normal = xor i1 %immediate, true
+  %sleep = and i1 %early, %normal
+  br %sleep, @wait, @tick
+@wait:
+  call $glfwWaitEventsTimeout(f64 %wait)
+  jmp @loop
+@tick:
+  %next = fadd f64 %now, 0.05
+  br %again, @reset, @state
+@reset:
+  call $start()
+  jmp @state
+@state:
+  %pause = load i1 $paused
+  br %pause, @draw, @advance
+@advance:
+  call $frame(ptr %colors)
+  jmp @draw
+@draw:
+  call $draw()
+  br %verify, @check, @swap
+@check:
+  %valid = call i1 $matches()
+  br %valid, @count, @failed
+@count:
+  %index = add i32 %index, 1
+  %last = eq i32 %index, 84
+  br %last, @passed, @swap
+@swap:
+  call $glfwSwapBuffers(ptr %window)
+  br %pause, @idle, @poll
+@idle:
+  call $glfwWaitEvents()
+  jmp @loop
+@poll:
+  call $glfwPollEvents()
+  jmp @loop
+@close:
+  %status = zext i1 %verify to i32
+  ret %status
+@passed:
+  %renderer = call ptr $glGetString(i32 0x1f01)
+  call i32 $puts(ptr %renderer)
+  call i32 $puts(ptr c"84 frames verified at 864x486")
+  ret 0
+@failed:
+  call i32 $puts(ptr c"OpenGL initialization or framebuffer check failed")
+  ret 1
+}
+
+fn i32 $show(ptr %title, ptr %colors, i1 %verify) {
+@entry:
+  call ptr $glfwSetErrorCallback(ptr $window_error)
+  %init = call i32 $glfwInit()
+  %ok = ne i32 %init, 0
+  br %ok, @window, @failed
+@window:
+  %visible = select i32 %verify, 0, 1
+  call $glfwWindowHint(i32 0x22002, i32 2)   # OpenGL 2.1
+  call $glfwWindowHint(i32 0x22003, i32 1)
+  call $glfwWindowHint(i32 0x20003, i32 0)   # fixed size
+  call $glfwWindowHint(i32 0x20004, i32 %visible)
+  call $glfwWindowHint(i32 0x23001, i32 0)   # one framebuffer pixel per point on macOS
+  %window = call ptr $glfwCreateWindow(i32 864, i32 486, ptr %title, ptr null, ptr null)
+  %ready = ne ptr %window, null
+  %status = copy i32 1
+  br %ready, @run, @quit
+@run:
+  %status = call i32 $run(ptr %window, ptr %colors, i1 %verify)
+  jmp @quit
+@quit:
+  call $glfwTerminate()
+  ret %status
+@failed:
+  ret 1
+}
+
+export fn i32 $live(i32 %argc, ptr %argv, ptr %title, ptr %colors) {
+@entry:
+  %no_args = eq i32 %argc, 1
+  %verify = copy i1 false
+  br %no_args, @show, @option
+@option:
+  %valid = sge i32 %argc, 2
+  br %valid, @parse, @usage
+@parse:
+  %slot = elemptr ptr %argv, 1
+  %arg = load ptr %slot
+  %one = eq i32 %argc, 2
+  br %one, @check, @record
+@check:
+  %diff = call i32 $strcmp(ptr %arg, ptr c"--check")
+  %verify = eq i32 %diff, 0
+  br %verify, @show, @usage
+@record:
+  %d = call i32 $strcmp(ptr %arg, ptr c"--drag")
+  %f = call i32 $strcmp(ptr %arg, ptr c"--frames")
+  %drag = eq i32 %d, 0
+  %frames = eq i32 %f, 0
+  %known = or i1 %drag, %frames
+  %two = eq i32 %argc, 3
+  %ok = and i1 %known, %two
+  br %ok, @dump, @usage
+@dump:
+  %slot = elemptr ptr %argv, 2
+  %path = load ptr %slot
+  %status = call i32 $dump(ptr %path, ptr %colors, i1 %drag)
+  ret %status
+@usage:
+  call i32 $puts(ptr c"Expected --check, --frames FILE or --drag FILE")
+  ret 2
+@show:
+  %status = call i32 $show(ptr %title, ptr %colors, i1 %verify)
+  ret %status
+}

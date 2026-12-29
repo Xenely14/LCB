@@ -1,0 +1,134 @@
+# PNG writer for the two 1280 x 720 RGB renderers. Only the C file API is needed.
+# Each 3841-byte scanline starts with a filter byte. A stored DEFLATE block adds
+# 5 bytes per row. IDAT adds 2 zlib header bytes and a 4-byte Adler checksum.
+extern fn ptr $fopen(ptr, ptr)
+extern fn isize $fwrite(ptr, isize, isize, ptr)
+extern fn i32 $fclose(ptr)
+extern fn i32 $puts(ptr)
+const [8 x i8] $signature = [137, 80, 78, 71, 13, 10, 26, 10]
+const [13 x i8] $header = [0, 0, 5, 0, 0, 0, 2, 208, 8, 2, 0, 0, 0]
+# 8 bytes of signature + 3 chunk headers and CRCs + 13 IHDR bytes + 2769126 IDAT bytes.
+data [2769183 x i8] $png = zero
+
+# Wrap an existing payload at chunk + 8. The PNG length and CRC are big-endian.
+fn ptr $seal(ptr %chunk, ptr %tag, i32 %length) {
+@entry:
+  %size = bswap i32 %length
+  store i32 %size, %chunk align 1
+  %p = ptradd %chunk, 4
+  memcpy %p, %tag, 4
+  %bytes = add i32 %length, 4
+  %crc = copy i32 -1
+  jmp @byte
+@byte:
+  %value = load i8 %p
+  %x = zext i8 %value to i32
+  %crc = xor i32 %crc, %x
+  %bits = copy i32 8
+  jmp @bit
+@bit:
+  %odd = trunc i32 %crc to i1
+  %poly = select i32 %odd, 0xedb88320, 0
+  %shifted = lshr i32 %crc, 1
+  %crc = xor i32 %shifted, %poly
+  %bits = sub i32 %bits, 1
+  %again = ne i32 %bits, 0
+  br %again, @bit, @next
+@next:
+  %p = ptradd %p, 1
+  %bytes = sub i32 %bytes, 1
+  %more = ne i32 %bytes, 0
+  br %more, @byte, @finish
+@finish:
+  %crc = xor i32 %crc, -1
+  %crc = bswap i32 %crc
+  store i32 %crc, %p align 1
+  %end = ptradd %p, 4
+  ret %end
+}
+
+fn $encode(ptr %pixels) {
+@entry:
+  memcpy $png, $signature, 8
+  %ihdr = ptradd $png, 8
+  %payload = ptradd %ihdr, 8
+  memcpy %payload, $header, 13
+  %idat = call ptr $seal(ptr %ihdr, ptr c"IHDR", i32 13)
+  %out = ptradd %idat, 8
+  store i16 0x0178, %out align 1   # zlib header 78 01
+  %out = ptradd %out, 2
+  %a = copy i32 1
+  %b = copy i32 0
+  %rows = copy i32 720
+  jmp @row
+@row:
+  %last = eq i32 %rows, 1
+  %flag = zext i1 %last to i8
+  store i8 %flag, %out
+  %out = ptradd %out, 1
+  # DEFLATE stores the row length 0x0f01 and its complement in little-endian order.
+  store i32 0xf0fe0f01, %out align 1
+  %out = ptradd %out, 4
+  %left = copy i32 3841
+  jmp @byte
+@byte:
+  %value = load i8 %pixels
+  store i8 %value, %out
+  %pixels = ptradd %pixels, 1
+  %out = ptradd %out, 1
+  %x = zext i8 %value to i32
+  %a = add i32 %a, %x
+  %b = add i32 %b, %a
+  %left = sub i32 %left, 1
+  %more = ne i32 %left, 0
+  br %more, @byte, @next
+@next:
+  # A row is short enough to reduce both Adler sums only once per row.
+  %a = urem i32 %a, 65521
+  %b = urem i32 %b, 65521
+  %rows = sub i32 %rows, 1
+  br %last, @end, @row
+@end:
+  %hi = shl i32 %b, 16
+  %sum = or i32 %hi, %a
+  %sum = bswap i32 %sum
+  store i32 %sum, %out align 1
+  %iend = call ptr $seal(ptr %idat, ptr c"IDAT", i32 2769126)
+  call ptr $seal(ptr %iend, ptr c"IEND", i32 0)
+  ret
+}
+
+export fn i32 $save_png(ptr %pixels, ptr %default_name, i32 %argc, ptr %argv) {
+@entry:
+  %path = copy ptr %default_name
+  %named = eq i32 %argc, 2
+  br %named, @name, @validate
+@validate:
+  %simple = eq i32 %argc, 1
+  br %simple, @open, @usage
+@name:
+  %arg = elemptr ptr %argv, 1
+  %path = load ptr %arg
+  jmp @open
+@open:
+  %stream = call ptr $fopen(ptr %path, ptr c"wb")
+  %opened = ne ptr %stream, null
+  br %opened, @write, @failed
+@write:
+  call $encode(ptr %pixels)
+  %n = call isize $fwrite(ptr $png, isize 2769183, isize 1, ptr %stream)
+  %status = call i32 $fclose(ptr %stream)
+  %written = eq isize %n, 1
+  %closed = eq i32 %status, 0
+  %ok = and i1 %written, %closed
+  br %ok, @done, @failed
+@done:
+  call i32 $puts(ptr %path)
+  ret 0
+@failed:
+  call i32 $puts(ptr c"Could not write PNG")
+  ret 1
+@usage:
+  call i32 $puts(ptr c"Expected an optional output file name")
+  ret 2
+}

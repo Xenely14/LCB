@@ -1,23 +1,53 @@
 # Examples
 
-Run the commands from the repository root. The [OpenGL programs](#interactive-examples) and [raylib cube](raylib) run without Python. The [other demos](demo.py) use Python 3.9+ and a [local build](../README.md#build-from-source) or [prebuilt driver](../README.md#prebuilt-binaries) in `build/`.
+Run the commands from the repository root. Start with a [local build](../README.md#build-from-source) or put a [prebuilt driver](../README.md#prebuilt-binaries) in `build/`.
+
+## Gallery source code
+
+Each program starts in IR and runs without a Python interpreter or a C wrapper. LCB compiles and links all six programs on Windows x64 and the first five on Linux. Follow a row to read the entire program, including the code shared by several scenes.
+
+| Program | Entry point and scene | Calculation or drawing | Shared modules |
+| --- | --- | --- | --- |
+| [Particle vortices](#particle-vortices) | [main.ir](vortex/main.ir) | [step.ir](vortex/step.ir) | [window.ir](live/window.ir), [random.ir](live/random.ir) |
+| [Shortest path](#shortest-path) | [main.ir](maze/main.ir) | [flood.ir](maze/flood.ir) | [window.ir](live/window.ir), [random.ir](live/random.ir) |
+| [Falling sand](#falling-sand) | [main.ir](sand/main.ir) | [step.ir](sand/step.ir) | [window.ir](live/window.ir) |
+| [CPU ray tracer](#cpu-rendering) | [main.ir](raytrace/main.ir) | [render.ir](raytrace/render.ir) | [png.ir](live/png.ir) |
+| [Mandelbrot set](#cpu-rendering) | [main.ir](mandelbrot/main.ir) | [render.ir](mandelbrot/render.ir) | [png.ir](live/png.ir) |
+| [raylib cube](raylib) | [cube.ir](raylib/cube.ir) | [static.ir](raylib/static.ir) or [dynamic.ir](raylib/dynamic.ir) selects the caption | raylib |
+
+### Single-file examples
+
+The regular builds use the modules above. To read or edit each whole program in a single file, run the optional [source exporter](sources.py) with Python 3.9+ and LCB. It keeps external library declarations, removes declarations resolved inside the file and runs `lcb --check` on each result.
+
+```sh
+python examples/sources.py
+```
+
+The seven files under `build/sources/` include both cube variants. Each has a `main` function. They use the same system and graphics libraries as the modular builds. To compile the exported sources on Windows, run
+
+```powershell
+.\examples\live\build.ps1 -SourceDirectory build/sources
+.\examples\raylib\build.ps1 -SourceDirectory build/sources
+```
+
+On Linux use `make -j4 live SOURCE_DIR=build/sources` for the five portable programs. The [cube build](raylib/README.md) targets Windows x64.
 
 ## Interactive examples
 
-The three programs run as native executables. Each combines an LCB IR kernel, a small C scene and a shared [OpenGL window implementation](live/window.c). GLFW handles the window, keyboard and mouse. The CPU produces one 288 × 162 RGB texture per frame. OpenGL displays it at 864 × 486 with nearest-neighbor sampling and dithering disabled. Each source pixel covers a solid 3 × 3 block.
+The [window module](live/window.ir) calls GLFW for keyboard and mouse events. On each tick it calls the scene's `advance` function, converts palette indices to RGB and uploads a 288 × 162 texture to OpenGL. The 864 × 486 window uses nearest-neighbor sampling with dithering disabled. Each source pixel covers a solid 3 × 3 block.
 
 ### Build and run
 
-On Windows x64, install the Visual Studio C++ tools and Windows SDK and put LCB in `build/lcb.exe`. Run the following commands in PowerShell 7. The [build script](live/build.ps1) downloads the [GLFW 3.4 Windows archive](https://github.com/glfw/glfw/releases/tag/3.4), checks its SHA-256 and caches it under `build/live/`. MSVC compiles the C files. LCB compiles the IR and links each executable with static GLFW and the C runtime.
+On Windows x64, install the Visual Studio C++ tools and Windows SDK and put LCB in `build/lcb.exe`. The [build script](live/build.ps1) downloads the [GLFW 3.4 Windows archive](https://github.com/glfw/glfw/releases/tag/3.4), checks its SHA-256 and caches it under `build/live/`. LCB links the programs with static GLFW and the C runtime. MSVC supplies libraries and `editbin` for the GUI subsystem.
 
 ```powershell
 .\examples\live\build.ps1
 .\build\live\vortex.exe
 ```
 
-The three EXEs run independently. Keep the included `GLFW-LICENSE.md` alongside the LCB license when packaging them.
+Use PowerShell 7. To build just one program, use `-Examples maze`. Each EXE runs independently. Include `GLFW-LICENSE.md` and the LCB license when packaging the interactive programs.
 
-On Linux with glibc, use a C11 compiler, GNU Make, pkg-config, GLFW 3 and the OpenGL development files. The [build rules](live/live.mk) use the built-in LCB linker on Linux and the host C toolchain for the final link on other Unix systems.
+On Linux with glibc, use GNU Make, a C toolchain for the driver and system startup files, GLFW 3 and the OpenGL development libraries. The [build rules](live/live.mk) use the built-in LCB linker on Linux and the host C toolchain for the final link on other Unix systems.
 
 ```sh
 make -j4 live
@@ -28,43 +58,45 @@ Replace `vortex` with `maze` or `sand` for the other programs. A window requires
 
 ### Check the pixels
 
-Pass `--check` to any executable to render 84 frames in an invisible window. This still needs an OpenGL context. Before swapping buffers, the program reads back the framebuffer and checks all nine copies of each source pixel against the RGB data. A mismatch returns a nonzero exit status. See the [validation results](../docs/VALIDATION.md#interactive-examples).
+After building the five programs, run `python tests/gallery.py` to compare both animation sequences per scene and the two PNGs against the originals. Add `--gl` to run the OpenGL checks as well.
+
+Pass `--check` to any of the three OpenGL executables to render 84 frames in an invisible window. This still needs an OpenGL context. Before swapping buffers, the program reads back the framebuffer and checks all nine copies of each source pixel against the RGB data. A mismatch returns a nonzero exit status. See the [validation results](../docs/VALIDATION.md#interactive-examples).
 
 ```sh
 ./build/live/maze --check
 ```
 
-For a display-free run, `--frames FILE` writes 84 consecutive frames as raw RGB24 in top-to-bottom order. This path skips GLFW and OpenGL. The optional [Python driver](demo.py) still accepts `python examples/demo.py maze` and starts the same executable.
+`--frames FILE` writes 84 consecutive frames as raw RGB24 in top-to-bottom order. Use `--drag FILE` to include a scripted mouse drag. Neither command needs a display. The optional [Python driver](demo.py) still accepts `python examples/demo.py maze` and starts the same executable.
 
 ### Particle vortices
 
-[![Two clouds of particles mixing](../docs/assets/vortex.gif)](vortex/step.ir)
+[![Two clouds of particles mixing](../docs/assets/vortex.gif)](vortex/main.ir)
 
 ```sh
 ./build/live/vortex
 ```
 
-Drag to move the centers. The [native step](vortex/step.ir) rotates 1,100 points around a center. Each point turns more slowly farther from the center. Applying the same step around a second center mixes the two clouds. The [scene](vortex/scene.c) fades the trails between frames.
+Drag to move the centers. The [native step](vortex/step.ir) rotates 1,100 points around a center. Each point turns more slowly farther from the center. Applying the same step around a second center mixes the two clouds. The [scene](vortex/main.ir) fades the trails between frames.
 
 ### Shortest path
 
-[![Wavefront search in a maze](../docs/assets/maze.gif)](maze/flood.ir)
+[![Wavefront search in a maze](../docs/assets/maze.gif)](maze/main.ir)
 
 ```sh
 ./build/live/maze
 ```
 
-Click or drag to choose the red destination. The [breadth-first search](maze/flood.ir) fills an integer grid using a queue supplied by the host. A wall is `-1`, an unvisited cell is `0` and the starting cell is `1`. The [scene](maze/scene.c) animates the distances in teal. Following decreasing values from the goal traces a shortest route in gold. Changing the goal reuses the same distance grid.
+Click or drag to choose the red destination. The [breadth-first search](maze/flood.ir) fills an integer grid using the same working array as the maze generator. A wall is `-1`, an unvisited cell is `0` and the starting cell is `1`. The [scene](maze/main.ir) animates the distances in teal. Following decreasing values from the goal traces a shortest route in gold. Changing the goal reuses the same distance grid.
 
 ### Falling sand
 
-[![Colored sand settling around rocks](../docs/assets/sand.gif)](sand/step.ir)
+[![Colored sand settling around rocks](../docs/assets/sand.gif)](sand/main.ir)
 
 ```sh
 ./build/live/sand
 ```
 
-Hold the mouse button to pour sand at the pointer. Release it to restore the [three streams](sand/scene.c). The [simulation](sand/step.ir) updates a byte per cell from bottom to top. A grain moves down if it can, then tries the two diagonals in a varying order. The bottom-up traversal keeps a grain from moving twice in one step.
+Hold the mouse button to pour sand at the pointer. Release it to restore the [three streams](sand/main.ir). The [simulation](sand/step.ir) updates a byte per cell from bottom to top. A grain moves down if it can, then tries the two diagonals in a varying order. The bottom-up traversal keeps a grain from moving twice in one step.
 
 ### Record a GIF
 
@@ -78,10 +110,23 @@ python examples/demo.py sand --gif
 
 ## CPU rendering
 
-```sh
-python examples/demo.py raytrace
-python examples/demo.py mandelbrot
+Build both renderers without any window libraries. On Windows x64, run
+
+```powershell
+.\examples\live\build.ps1 -Examples raytrace,mandelbrot
+.\build\live\raytrace.exe build/raytrace.png
+.\build\live\mandelbrot.exe build/mandelbrot.png
 ```
+
+On Linux, run
+
+```sh
+make -j4 stills
+./build/live/raytrace build/raytrace.png
+./build/live/mandelbrot build/mandelbrot.png
+```
+
+If you omit the output path, the program writes `raytrace.png` or `mandelbrot.png` in the current directory. Each renderer produces 1280 × 720 RGB pixels. The [IR writer](live/png.ir) stores one uncompressed DEFLATE block per row and computes the PNG and zlib checksums.
 
 [The ray tracer](raytrace/render.ir) traces primary and reflected rays through a scene of four spheres. It tests intersections, blends the floor and sky at grazing angles and averages a 2 × 2 grid per pixel. The scene, camera math, lighting and color conversion are all in IR.
 
@@ -91,9 +136,12 @@ python examples/demo.py mandelbrot
 
 [![Mandelbrot renderer output](../docs/assets/mandelbrot.png)](mandelbrot/render.ir)
 
-LCB links each renderer as a native shared library. Both expose a `render` function that writes 1280 × 720 RGB pixels into memory supplied by the host. The [PNG writer](render.py) compresses the returned scanlines and saves `build/raytrace.png` or `build/mandelbrot.png`. On Windows the driver adds `dllexport` to the exported function in a copy under `build/`.
+For [renderer benchmarks](../tests/bench/README.md#cpu-rendering), the optional [Python driver](demo.py) still loads the same `render` functions as shared libraries. It checks both optimization levels against each other, times only the rendering calls and [compresses the output](render.py) after timing.
 
-Add `--bench` to either renderer to [time the same scene](../tests/bench/README.md#cpu-rendering) at both optimization levels. The driver checks the pixel buffers before saving the PNG.
+```sh
+python examples/demo.py raytrace --bench
+python examples/demo.py mandelbrot --bench
+```
 
 ## Embedding LCB in C
 

@@ -1,19 +1,29 @@
-# Windows x64, MSVC, the Windows SDK and the LCB driver in build/.
+# Windows x64. All program modules are IR. The Windows SDK and MSVC supply libraries.
+param(
+    [ValidateSet('maze','sand','vortex','raytrace','mandelbrot')]
+    [string[]]$Examples = @('maze','sand','vortex','raytrace','mandelbrot'),
+    [string]$SourceDirectory
+)
+
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '../..')
 $build = 'build/live'
-$package = 'glfw-3.4.bin.WIN64'
-$archive = "$build/$package.zip"
-$glfw = "$build/$package"
-$sha = '54efa829400f2a0537f742b2b3bdd74e437bb4f2f048e4b7d3c5557d11a611e6'
 New-Item -ItemType Directory -Force $build | Out-Null
 if (-not (Test-Path build/lcb.exe)) { throw 'Build LCB first with .\build.ps1 -Msvc' }
-if (-not (Test-Path $archive)) {
-    Invoke-WebRequest -UseBasicParsing "https://github.com/glfw/glfw/releases/download/3.4/$package.zip" -OutFile $archive
-}
-if ((Get-FileHash $archive).Hash -ne $sha) { throw 'GLFW archive checksum mismatch' }
-if (-not (Test-Path "$glfw/lib-vc2022/glfw3_mt.lib")) {
-    Expand-Archive -LiteralPath $archive -DestinationPath $build -Force
+$interactive = 'maze','sand','vortex'
+if ($Examples | Where-Object { $_ -in $interactive }) {
+    $package = 'glfw-3.4.bin.WIN64'
+    $archive = "$build/$package.zip"
+    $glfw = "$build/$package"
+    $sha = '54efa829400f2a0537f742b2b3bdd74e437bb4f2f048e4b7d3c5557d11a611e6'
+    if (-not (Test-Path $archive)) {
+        Invoke-WebRequest -UseBasicParsing "https://github.com/glfw/glfw/releases/download/3.4/$package.zip" -OutFile $archive
+    }
+    if ((Get-FileHash $archive).Hash -ne $sha) { throw 'GLFW archive checksum mismatch' }
+    if (-not (Test-Path "$glfw/lib-vc2022/glfw3_mt.lib")) {
+        Expand-Archive -LiteralPath $archive -DestinationPath $build -Force
+    }
+    Copy-Item "$glfw/LICENSE.md" "$build/GLFW-LICENSE.md" -Force
 }
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -26,20 +36,25 @@ cmd.exe /d /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Ob
 $paths = foreach ($dir in $env:LIB.Split(';')) {
     if ($dir) { '-L', $dir }
 }
-$libs = @("$glfw/lib-vc2022/glfw3_mt.lib", '-llibcmt', '-llibvcruntime', '-llibucrt',
-          '-loldnames', '-lopengl32', '-luser32', '-lgdi32', '-lshell32', '-lkernel32')
-$flags = '/nologo', '/std:c11', '/W4', '/O2', '/MT', '/Zl', '/c', '/D_CRT_SECURE_NO_WARNINGS', "/I$glfw/include"
-cl @flags examples/live/window.c "/Fo$build/window.obj"
-if ($LASTEXITCODE) { throw 'OpenGL host compilation failed' }
-foreach ($name in 'maze','vortex','sand') {
-    $ir = if ($name -eq 'maze') { 'flood.ir' } else { 'step.ir' }
-    cl @flags "examples/$name/scene.c" "/Fo$build/$name.obj"
-    if ($LASTEXITCODE) { throw "Scene compilation failed for $name" }
-    & .\build\lcb.exe --target x86_64-windows -O1 --link --entry mainCRTStartup "$build/window.obj" `
-        "$build/$name.obj" "examples/$name/$ir" @paths @libs -o "$build/$name.exe"
+$runtime = '-llibcmt','-llibvcruntime','-llibucrt','-loldnames','-lkernel32'
+foreach ($name in $Examples) {
+    $parts = @("examples/$name/main.ir")
+    $libs = $runtime
+    if ($name -in $interactive) {
+        $kernel = if ($name -eq 'maze') { 'flood' } else { 'step' }
+        $parts += "examples/$name/$kernel.ir", 'examples/live/window.ir'
+        if ($name -ne 'sand') { $parts += 'examples/live/random.ir' }
+        $libs = @("$glfw/lib-vc2022/glfw3_mt.lib") + $runtime + @('-lopengl32','-luser32','-lgdi32','-lshell32')
+    } else {
+        $parts += "examples/$name/render.ir", 'examples/live/png.ir'
+    }
+    if ($SourceDirectory) { $parts = @((Join-Path $SourceDirectory "$name.ir")) }
+    $exe = "$build/$name.exe"
+    & .\build\lcb.exe --target x86_64-windows -O1 --link --entry mainCRTStartup @parts @paths @libs -o $exe
     if ($LASTEXITCODE) { throw "LCB link failed for $name" }
-    editbin /NOLOGO /SUBSYSTEM:WINDOWS "$build/$name.exe"
-    if ($LASTEXITCODE) { throw "Could not set the GUI subsystem for $name" }
-    Get-Item "$build/$name.exe" | Select-Object Name, Length
+    if ($name -in $interactive) {
+        editbin /NOLOGO /SUBSYSTEM:WINDOWS $exe
+        if ($LASTEXITCODE) { throw "Could not set the GUI subsystem for $name" }
+    }
+    Get-Item $exe | Select-Object Name, Length
 }
-Copy-Item "$glfw/LICENSE.md" "$build/GLFW-LICENSE.md" -Force

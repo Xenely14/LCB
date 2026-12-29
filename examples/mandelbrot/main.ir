@@ -1,0 +1,13 @@
+# Center, span, maximum iterations and palette phase.
+# An optional first argument sets the output path.
+extern fn $render(ptr, i32, i32, f64, f64, f64, i32, i32)
+extern fn i32 $save_png(ptr, ptr, i32, ptr)
+data [720 x [3841 x i8]] $pixels = zero
+
+export fn i32 $main(i32 %argc, ptr %argv) {
+@entry:
+  call $render(ptr $pixels, i32 1280, i32 720,
+    f64 -0.74336, f64 0.13123, f64 0.0027, i32 480, i32 2690)
+  %status = call i32 $save_png(ptr $pixels, ptr c"mandelbrot.png", i32 %argc, ptr %argv)
+  ret %status
+}
