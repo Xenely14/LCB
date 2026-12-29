@@ -1,0 +1,27 @@
+data tls i32 $value = 43 align 16 section "counters"
+data tls i32 $iterations = zero section ".tls$N"
+extern data tls i32 $host_tls
+
+export fn ptr $tls_address() dllexport {
+@entry:
+  %address = tlsaddr $value
+  ret %address
+}
+
+export fn i32 $tls_step(i32 %increment) noinline dllexport {
+@entry:
+  %address = tlsaddr $value
+  %counter = tlsaddr $iterations
+  %external = tlsaddr $host_tls
+  %old = load i32 %address
+  %count = load i32 %counter
+  %host = load i32 %external
+  %updated = add i32 %old, %increment
+  %step = add i32 %count, 1
+  %host_updated = add i32 %host, 1
+  store i32 %updated, %address
+  store i32 %step, %counter
+  store i32 %host_updated, %external
+  %result = add i32 %updated, %step
+  ret %result
+}

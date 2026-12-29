@@ -1,0 +1,9 @@
+# Output:
+#   hello, world
+extern fn i32 $puts(ptr)
+
+export fn i32 $main() {
+@entry:
+  call i32 $puts(ptr c"hello, world")
+  ret 0
+}

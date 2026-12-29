@@ -1,0 +1,38 @@
+# Structure by value, fieldptr, volatile, switch with a range.
+# Output:
+#   area 12
+#   small
+type :Rect = struct { i32, i32 }
+
+extern fn i32 $printf(ptr, ...)
+extern fn i32 $puts(ptr)
+
+data :Rect $rect = { 3, 4 }
+data i32 $sink = 0
+
+fn i32 $area(:Rect %r) {
+@entry:
+  %wp = fieldptr :Rect %r, 0
+  %hp = fieldptr :Rect %r, 1
+  %w = load i32 %wp
+  %h = load i32 %hp
+  %a = mul i32 %w, %h
+  ret %a
+}
+
+export fn i32 $main() {
+@entry:
+  %a = call i32 $area(:Rect $rect)
+  store volatile i32 %a, $sink
+  call i32 $printf(ptr c"area %d\n", ..., i32 %a)
+  switch i32 %a, @big [ 0: @empty, 1..100: @small ]
+@empty:
+  call i32 $puts(ptr c"empty")
+  ret 0
+@small:
+  call i32 $puts(ptr c"small")
+  ret 0
+@big:
+  call i32 $puts(ptr c"big")
+  ret 0
+}

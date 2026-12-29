@@ -1,0 +1,100 @@
+# Target: x86_64-linux x86_64-windows x86_64-macos x86_32-linux x86_32-windows aarch64-linux riscv64-linux
+# Output:
+data i128 $first = 18446744073709551615
+data i128 $second = 36893488147419103237
+data ptr $register_target = $register_pair
+
+fn i128 $register_pair(i64 %head, i128 %value, f64 %fraction, i64 %tail) noinline {
+@entry:
+  %small = fptoui f64 %fraction to i32
+  %from_float = zext i32 %small to i64
+  %a = add i64 %head, %tail
+  %b = add i64 %a, %from_float
+  %sum = zext i64 %b to i128
+  %result = add i128 %value, %sum
+  ret %result
+}
+
+fn i128 $stack_pair(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e,
+                   i128 %first, i64 %last_register, i64 %gap, i128 %second) noinline {
+@entry:
+  %wide = add i128 %first, %second
+  %extra = add i64 %last_register, %gap
+  %extended = zext i64 %extra to i128
+  %result = add i128 %wide, %extended
+  ret %result
+}
+
+fn i128 $variadic_stack(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %first = vaarg i128 %list
+  %last_register = vaarg i64 %list
+  %gap = vaarg i64 %list
+  %second = vaarg i128 %list
+  %result = call i128 $stack_pair(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e,
+                i128 %first, i64 %last_register, i64 %gap, i128 %second)
+  ret %result
+}
+
+fn i128 $variadic_registers(i64 %head, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %first = vaarg i128 %list
+  %float = vaarg f64 %list
+  %second = vaarg i128 %list
+  %tail = vaarg i64 %list
+  %first_sum = call i128 $register_pair(i64 %head, i128 %first, f64 %float, i64 %tail)
+  %result = add i128 %first_sum, %second
+  ret %result
+}
+
+fn i128 $after_named_stack(i128 %a, i128 %b, i128 %c, i64 %padding, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %extra = vaarg i128 %list
+  %first = add i128 %a, %b
+  %second = add i128 %c, %extra
+  %result = add i128 %first, %second
+  ret %result
+}
+
+fn i65 $increment(i65 %value) noinline {
+@entry:
+  %result = add i65 %value, 1
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %first = load volatile i128 $first
+  %second = load volatile i128 $second
+  %target = load volatile ptr $register_target
+  %reg = call i128 %target(i64 5, i128 %first, f64 2.0, i64 13)
+  %stack = call i128 $stack_pair(i64 1, i64 2, i64 3, i64 4, i64 5,
+                 i128 %first, i64 11, i64 17, i128 %second)
+  %va_stack = call i128 $variadic_stack(i64 1, i64 2, i64 3, i64 4, i64 5,
+                 ..., i128 %first, i64 11, i64 17, i128 %second)
+  %va_reg = call i128 $variadic_registers(i64 7, ..., i128 %first, f64 6.0,
+                 i128 %second, i64 21)
+  %after_named = call i128 $after_named_stack(i128 1, i128 2, i128 3, i64 4096,
+                 ..., i128 %second)
+  %narrow = trunc i128 %first to i65
+  %odd = call i65 $increment(i65 %narrow)
+  %reg_ok = eq i128 %reg, 18446744073709551635
+  %stack_ok = eq i128 %stack, 55340232221128654880
+  %va_stack_ok = eq i128 %va_stack, 55340232221128654880
+  %va_reg_ok = eq i128 %va_reg, 55340232221128654886
+  %named_ok = eq i128 %after_named, 36893488147419103243
+  %odd_ok = eq i65 %odd, 18446744073709551616
+  %fixed_ok = and i1 %reg_ok, %stack_ok
+  %unnamed_ok = and i1 %va_stack_ok, %va_reg_ok
+  %variadic_ok = and i1 %unnamed_ok, %named_ok
+  %abi_ok = and i1 %fixed_ok, %variadic_ok
+  %ok = and i1 %abi_ok, %odd_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

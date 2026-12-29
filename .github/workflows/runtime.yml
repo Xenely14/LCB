@@ -1,0 +1,131 @@
+name: Target runtimes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: ubuntu-24.04, target: x86_64-linux, arch: x86_64, tests: test-elf-archive }
+          - { host: ubuntu-24.04-arm, target: aarch64-linux, arch: aarch64, tests: test-arm64-link }
+          - { host: macos-15-intel, target: x86_64-macos, arch: x86_64, tests: test-macos-link }
+          - { host: macos-15, target: aarch64-macos, arch: arm64, tests: test-macos-arm64-link }
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 12
+    env:
+      TEST_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Confirm architecture and build LCB
+        run: |
+          uname -sm
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          make -j2
+      - run: make test-cross
+      - run: make ${{ matrix.tests }} test-atomics
+      - run: python3 tests/integer_widths.py "$TEST_TARGET"
+      - name: Run 32-bit programs and RISC-V Linux under QEMU
+        if: matrix.target == 'x86_64-linux'
+        run: |
+          sh tests/cross.sh x86_32-linux
+          python3 tests/integer_widths.py x86_32-linux
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends -y qemu-user
+          python3 tests/integer_widths.py riscv64-linux qemu-riscv64
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: windows-2025, arch: amd64, target: x86_64-windows }
+          - { host: windows-11-arm, arch: arm64, target: aarch64-windows }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build with the native MSVC toolchain
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $developer = & $vswhere -latest -products '*' -find 'Common7\Tools\VsDevCmd.bat'
+          if (!$developer) { throw 'Visual Studio development tools are unavailable.' }
+          $arch = '${{ matrix.arch }}'
+          $command = 'call "' + $developer + '" -arch=' + $arch + ' -host_arch=' + $arch
+          $command += ' && pwsh -NoLogo -NoProfile -File build.ps1 -Msvc'
+          if ($arch -eq 'arm64') {
+            $command += ' && pwsh -NoLogo -NoProfile -File tests/windows/pe_arm64_runtime.ps1'
+          }
+          & cmd.exe /d /c $command
+          exit $LASTEXITCODE
+      - shell: bash
+        run: sh tests/cross.sh ${{ matrix.target }}
+      - run: python tests/integer_widths.py ${{ matrix.target }}
+      - name: Run MSVC and GNU Win32 programs under WOW64
+        if: matrix.arch == 'amd64'
+        shell: bash
+        run: |
+          sh tests/cross.sh x86_32-windows x86_32-windows-gnu
+          python tests/integer_widths.py x86_32-windows
+          python tests/integer_widths.py x86_32-windows-gnu
+
+  freebsd:
+    name: x86_64-freebsd (VM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915
+        with:
+          release: '14'
+          sync: scp
+          usesh: true
+          copyback: false
+          run: |
+            sh tests/elf_link/run_bsd.sh
+
+  netbsd:
+    name: x86_64-netbsd (VM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d
+        with:
+          sync: scp
+          usesh: true
+          copyback: false
+          run: |
+            sh tests/elf_link/run_bsd.sh
+
+  openbsd:
+    name: x86_64-openbsd (VM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+        with:
+          sync: scp
+          usesh: true
+          copyback: false
+          run: |
+            sh tests/elf_link/run_bsd.sh

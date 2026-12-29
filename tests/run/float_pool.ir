@@ -1,0 +1,25 @@
+# Output:
+# Equal f32 values may share a pool entry after rounding. Keep the signs
+# of zero and the widths of equal bit patterns distinct.
+export fn i32 $main() {
+@entry:
+    %plus = bitcast f32 0.0 to i32
+    %minus = bitcast f32 -0.0 to i32
+    %wide = bitcast f64 0.0 to i64
+    %negative = bitcast f64 -0.0 to i64
+    %first = bitcast f32 1.0 to i32
+    %same = bitcast f32 1.00000001 to i32
+    %second = bitcast f64 1.00000001 to i64
+    %first64 = bitcast f64 1.0 to i64
+    %sign = xor i32 %plus, %minus
+    %sign64 = xor i64 %wide, %negative
+    %a = eq i32 %sign, 2147483648
+    %b = eq i64 %sign64, 9223372036854775808
+    %c = eq i32 %first, %same
+    %d = ne i64 %second, %first64
+    %signs = and i1 %a, %b
+    %sizes = and i1 %c, %d
+    %ok = and i1 %signs, %sizes
+    %code = select i32 %ok, 0, 1
+    ret %code
+}

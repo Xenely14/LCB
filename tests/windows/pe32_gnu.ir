@@ -1,0 +1,85 @@
+type :Record = struct { i32, i32, i32 }
+type :Aligned = struct align 16 { i32 }
+type :Double = struct { [1 x f64] }
+type :Single = struct { f32 }
+type :Tagged = struct { [3 x i8], i8 }
+
+extern fn :Double $c_double(:Aligned)
+extern fn :Tagged $c_tagged(:Tagged)
+
+extern fn cc(thiscall) i96 $c_wide(i32, i32)
+extern fn cc(thiscall) :Record $c_record(i32, i32)
+extern fn ptr $c_callback()
+extern fn i32 $gnu_probe()
+extern import fn cc(stdcall) $ExitProcess(i32)
+
+# Even ignored floating-point results must be popped from the x87 stack.
+export fn :Single $ir_single(:Aligned %input) {
+@entry:
+  call :Double $c_double(:Aligned %input)
+  %box = call :Double $c_double(:Aligned %input)
+  %value = load f64 %box
+  %small = fptrunc f64 %value to f32
+  %result = alloca :Single
+  store f32 %small, %result
+  ret %result
+}
+
+# The three-byte member forces an indirect return despite the four-byte total.
+export fn :Tagged $ir_tagged(:Tagged %input) {
+@entry:
+  %result = call :Tagged $c_tagged(:Tagged %input)
+  ret %result
+}
+
+export fn cc(thiscall) i96 $ir_wide(i32 %first, i32 %last) {
+@entry:
+  %first_wide = zext i32 %first to i96
+  %high = shl i96 %first_wide, 64
+  %low = zext i32 %last to i96
+  %outer = or i96 %high, %low
+  %result = or i96 %outer, 0xabcdef2400000000
+  ret %result
+}
+
+export fn cc(thiscall) :Record $ir_record(i32 %first, i32 %last) {
+@entry:
+  %record = alloca :Record
+  %middle = fieldptr :Record %record, 1
+  %tail = fieldptr :Record %record, 2
+  store i32 %first, %record
+  store i32 0xabcdef24, %middle
+  store i32 %last, %tail
+  ret %record
+}
+
+export fn i32 $ir_checks() {
+@entry:
+  %direct = call cc(thiscall) i96 $c_wide(i32 0x81234567, i32 0xfeed1234)
+  %callback = call ptr $c_callback()
+  %indirect = call cc(thiscall) i96 %callback(i32 0x76543210, i32 0x01234567)
+  %record = call cc(thiscall) :Record $c_record(i32 0x81234567, i32 0xfeed1234)
+  %first = load i32 %record
+  %middle_ptr = fieldptr :Record %record, 1
+  %last_ptr = fieldptr :Record %record, 2
+  %middle = load i32 %middle_ptr
+  %last = load i32 %last_ptr
+  %record_first = eq i32 %first, 0x81234567
+  %record_middle = eq i32 %middle, 0xabcdef24
+  %record_last = eq i32 %last, 0xfeed1234
+  %record_prefix = and i1 %record_first, %record_middle
+  %record_ok = and i1 %record_prefix, %record_last
+  %direct_ok = eq i96 %direct, 0x81234567abcdef24feed1234
+  %indirect_ok = eq i96 %indirect, 0x76543210abcdef2401234567
+  %wide_ok = and i1 %direct_ok, %indirect_ok
+  %valid = and i1 %wide_ok, %record_ok
+  %status = select i32 %valid, 0, 1
+  ret %status
+}
+
+export fn $start() {
+@entry:
+  %status = call i32 $gnu_probe()
+  call cc(stdcall) $ExitProcess(i32 %status)
+  ret
+}

@@ -1,0 +1,9 @@
+extern fn i32 $main()
+extern import fn $ExitProcess(i32)
+
+export fn i32 $start() {
+@entry:
+  %status = call i32 $main()
+  call $ExitProcess(i32 %status)
+  ret 0
+}

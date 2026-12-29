@@ -1,0 +1,81 @@
+# Target: x86_32-linux x86_32-windows x86_32-windows-gnu
+# Output:
+data i65 $positive = 4294967307
+data i65 $negative = 18446744073709551619
+
+fn i32 $check_choice(i1 %choice, ptr %expected) noinline {
+@entry:
+  %left = load volatile i65 $positive
+  %right = load volatile i65 $negative
+  %selected = select i65 %choice, %left, %right
+  %signed = sext i65 %selected to i128
+  %want = load volatile i128 %expected
+  %round_trip = trunc i128 %signed to i65
+  %extension_ok = eq i128 %signed, %want
+  %truncation_ok = eq i65 %round_trip, %selected
+  %ok = and i1 %extension_ok, %truncation_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+data i128 $positive_extended = 4294967307
+data i128 $negative_extended = -18446744073709551613
+
+fn i64 $flip_sign(ptr %source) noinline {
+@entry:
+  %value = load volatile f64 %source
+  %bits = bitcast f64 %value to i64
+  %flipped = xor i64 %bits, 9223372036854775808
+  %float = bitcast i64 %flipped to f64
+  %slot = alloca f64
+  store volatile f64 %float, %slot
+  %again = load volatile f64 %slot
+  %result = bitcast f64 %again to i64
+  ret %result
+}
+
+data i64 $nan = 9218868437227405313
+
+# Three live words in a four-word slot. The two phis exchange values.
+data i128 $slot = -1
+data i65 $boundary = 0xffffffffffffffff
+
+fn i32 $check_loop() noinline {
+@entry:
+  %high = load volatile i65 $boundary
+  %low = add i65 %high, 1
+  %carried = saddof i65 %high, 1
+  %borrowed = ssubof i65 %low, 1
+  %flags = and i1 %carried, %borrowed
+  jmp @loop
+@loop:
+  %index = phi i32 [@entry: 0], [@loop: %next]
+  %first = phi i65 [@entry: %high], [@loop: %second]
+  %second = phi i65 [@entry: %low], [@loop: %first]
+  %next = add i32 %index, 1
+  %done = eq i32 %next, 4
+  br %done, @exit, @loop
+@exit:
+  store volatile i65 %first, $slot
+  %stored = load volatile i128 $slot
+  %clean = eq i128 %stored, 0x10000000000000000
+  %swapped = eq i65 %second, %high
+  %moved = and i1 %clean, %swapped
+  %valid = and i1 %flags, %moved
+  %status = select i32 %valid, 0, 2
+  ret %status
+}
+
+export fn i32 $main() {
+@entry:
+  %positive = call i32 $check_choice(i1 1, ptr $positive_extended)
+  %negative = call i32 $check_choice(i1 0, ptr $negative_extended)
+  %flipped = call i64 $flip_sign(ptr $nan)
+  %bitcast_ok = eq i64 %flipped, 18442240474082181121
+  %bitcast_status = select i32 %bitcast_ok, 0, 1
+  %choices = or i32 %positive, %negative
+  %loop_status = call i32 $check_loop()
+  %moves = or i32 %choices, %bitcast_status
+  %status = or i32 %moves, %loop_status
+  ret %status
+}

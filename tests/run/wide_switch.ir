@@ -1,0 +1,48 @@
+# Output:
+
+fn i32 $probe(ptr %value) noinline {
+@entry:
+  %wide = load volatile i96 %value
+  switch i96 %wide, @other [ -3..3: @wrap, 18446744073709551616..18446744073709551620: @range,
+                            36893488147419103232: @single, 55340232221128654846..55340232221128654850: @carry ]
+@wrap:
+  ret 1
+@range:
+  ret 2
+@single:
+  ret 4
+@carry:
+  ret 16
+@other:
+  ret 8
+}
+
+data i96 $negative = -2
+data i96 $positive = 2
+data i96 $inside = 18446744073709551619
+data i96 $unique = 36893488147419103232
+data i96 $beyond = 18446744073709551621
+data i96 $across_limb = 55340232221128654849
+
+export fn i32 $main() {
+@entry:
+  %negative = call i32 $probe(ptr $negative)
+  %positive = call i32 $probe(ptr $positive)
+  %range = call i32 $probe(ptr $inside)
+  %single = call i32 $probe(ptr $unique)
+  %other = call i32 $probe(ptr $beyond)
+  %carry = call i32 $probe(ptr $across_limb)
+  %a = eq i32 %negative, 1
+  %b = eq i32 %positive, 1
+  %c = eq i32 %range, 2
+  %d = eq i32 %single, 4
+  %e = eq i32 %other, 8
+  %f = eq i32 %carry, 16
+  %ends = and i1 %a, %b
+  %large = and i1 %c, %d
+  %matches = and i1 %ends, %large
+  %tail = and i1 %e, %f
+  %ok = and i1 %matches, %tail
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

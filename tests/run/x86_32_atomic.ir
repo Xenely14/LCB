@@ -1,0 +1,40 @@
+# Target: x86_32-linux
+# Output:
+data i64 $counter = zero align 8
+data i32 $bytes = 0x11223344
+const i64 $constant = 18446744069414584321 align 8
+
+export fn i32 $main() {
+@entry:
+  atomic store i64 4294967294, $counter, seqcst
+  %add = atomic add i64 $counter, 3, acqrel
+  %sub = atomic sub i64 $counter, 2, relaxed
+  %miss = cmpxchg i64 $counter, 0, 17, seqcst
+  %hit = cmpxchg i64 $counter, 4294967295, 8589934593, seqcst
+  %swapped = atomic xchg i64 $counter, 29, acqrel
+  fence seqcst
+  %final = atomic load i64 $counter, acquire
+  %readonly = atomic load i64 $constant, relaxed
+  %byte = ptradd $bytes, 1
+  %old = atomic xor i8 %byte, 0xff, acqrel
+  %adjacent = load i32 $bytes
+  %add_ok = eq i64 %add, 4294967294
+  %sub_ok = eq i64 %sub, 4294967297
+  %miss_ok = eq i64 %miss, 4294967295
+  %hit_ok = eq i64 %hit, 4294967295
+  %swap_ok = eq i64 %swapped, 8589934593
+  %final_ok = eq i64 %final, 29
+  %readonly_ok = eq i64 %readonly, 18446744069414584321
+  %byte_ok = eq i8 %old, 0x33
+  %neighbors_ok = eq i32 %adjacent, 0x1122cc44
+  %math_ok = and i1 %add_ok, %sub_ok
+  %exchange_ok = and i1 %miss_ok, %hit_ok
+  %post_ok = and i1 %swap_ok, %final_ok
+  %narrow_ok = and i1 %byte_ok, %neighbors_ok
+  %wide_ok = and i1 %math_ok, %exchange_ok
+  %result_ok = and i1 %post_ok, %readonly_ok
+  %part_ok = and i1 %wide_ok, %narrow_ok
+  %ok = and i1 %part_ok, %result_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

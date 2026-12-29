@@ -1,0 +1,13 @@
+# An integer of arbitrary width.
+# Output:
+#   4
+extern fn i32 $printf(ptr, ...)
+
+export fn i32 $main() {
+@entry:
+  %top = shl i100 1, 99             # top bit of i100
+  %low = lshr i100 %top, 97
+  %out = trunc i100 %low to i32
+  call i32 $printf(ptr c"%d\n", ..., i32 %out)
+  ret 0
+}

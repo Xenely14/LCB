@@ -1,0 +1,23 @@
+extern import fn ptr $memset(ptr, i32, isize)
+extern import fn ptr $memcpy(ptr, ptr, isize)
+extern import fn ptr $memmove(ptr, ptr, isize)
+
+export fn i32 $main() {
+@entry:
+  %source = alloca i8, 96
+  %destination = alloca i8, 96
+  memset %source, 42, 96
+  %marker = ptradd %source, 94
+  store i8 17, %marker
+  memcpy %destination, %source, 96
+  %shifted = ptradd %destination, 1
+  memmove %shifted, %destination, 95
+  %end = ptradd %destination, 95
+  %first = load i8 %shifted
+  %last = load i8 %end
+  %fill_ok = eq i8 %first, 42
+  %shift_ok = eq i8 %last, 17
+  %ok = and i1 %fill_ok, %shift_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

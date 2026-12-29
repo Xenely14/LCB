@@ -1,0 +1,24 @@
+# A tiny self-contained library: bundled into a .so by tests/shared_test.c
+# via linker_layout_shared, never run as a program of its own (no main, so
+# the ordinary tests/run.c / examples machinery leaves it alone).
+#
+# $lib_table deliberately holds the address of both an unexported (local)
+# function and an exported (global) one, so loading this library for real
+# exercises every R_X86_64_RELATIVE fixup path linker_layout_shared's
+# .rela.dyn needs to get right, not just the ordinary code paths.
+fn i32 $lib_double(i32 %x) {
+@entry:
+  %r = add i32 %x, %x
+  ret %r
+}
+
+export fn i32 $lib_square(i32 %x) {
+@entry:
+  %r = mul i32 %x, %x
+  ret %r
+}
+
+export data [2 x ptr] $lib_table = [$lib_double, $lib_square]
+
+export data i32 $lib_counter = 42
+export data i32 $lib_initial = 1

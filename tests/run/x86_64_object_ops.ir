@@ -1,0 +1,49 @@
+# Target: x86_64-linux x86_64-windows aarch64-linux
+# Output:
+data i128 $low_all_ones = 18446744073709551615
+data i128 $high_one = 18446744073709551616
+data i64 $bits = 0x0000000000010080
+data i16 $atomic_word = 5 align 2
+data i64 $atomic_quad = 4294967298 align 8
+
+export fn i32 $main() {
+@entry:
+  %low = load volatile i128 $low_all_ones
+  %high = load volatile i128 $high_one
+  %carried = add i128 %low, 1
+  %borrowed = sub i128 %high, 1
+  %carry_ok = eq i128 %carried, %high
+  %borrow_ok = eq i128 %borrowed, %low
+  %wide_ok = and i1 %carry_ok, %borrow_ok
+
+  %mask = load volatile i64 $bits
+  %leading = clz i64 %mask
+  %trailing = ctz i64 %mask
+  %reversed = bswap i64 %mask
+  %leading_ok = eq i64 %leading, 47
+  %trailing_ok = eq i64 %trailing, 7
+  %reverse_ok = eq i64 %reversed, 0x8000010000000000
+  %counts_ok = and i1 %leading_ok, %trailing_ok
+  %bits_ok = and i1 %counts_ok, %reverse_ok
+
+  %before_add = atomic add i16 $atomic_word, 3, acqrel
+  %before_compare = cmpxchg i16 $atomic_word, 8, 13, seqcst
+  %before_exchange = atomic xchg i64 $atomic_quad, 19, acqrel
+  fence seqcst
+  %word = atomic load i16 $atomic_word, acquire
+  %quad = atomic load i64 $atomic_quad, acquire
+  %add_ok = eq i16 %before_add, 5
+  %compare_ok = eq i16 %before_compare, 8
+  %exchange_ok = eq i64 %before_exchange, 4294967298
+  %word_ok = eq i16 %word, 13
+  %quad_ok = eq i64 %quad, 19
+  %word_ops_ok = and i1 %add_ok, %compare_ok
+  %values_ok = and i1 %word_ok, %quad_ok
+  %exchange_values_ok = and i1 %exchange_ok, %values_ok
+  %atomics_ok = and i1 %word_ops_ok, %exchange_values_ok
+
+  %arithmetic_ok = and i1 %wide_ok, %bits_ok
+  %ok = and i1 %arithmetic_ok, %atomics_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

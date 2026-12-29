@@ -1,0 +1,25 @@
+# Output:
+# A stored address keeps its old base and index when a local is reassigned.
+type :Pair = struct { i32, i32 }
+data [2 x i32] $first = [42, 17]
+data [2 x i32] $second = [9, 8]
+
+export fn i32 $main() {
+@entry:
+  %base = copy ptr $first
+  %index = copy isize 0
+  %element = elemptr i32 %base, %index
+  %field = fieldptr :Pair %base, 0
+  %base = copy ptr $second
+  %index = copy isize 1
+  %value = load volatile i32 %element
+  %member = load volatile i32 %field
+  %dest = ptradd $second, 0
+  %dest = copy ptr $first
+  store volatile i32 1, %dest
+  %stored = load volatile i32 $first
+  %sum = add i32 %value, %member
+  %total = add i32 %sum, %stored
+  %status = sub i32 85, %total
+  ret %status
+}

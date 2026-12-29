@@ -1,0 +1,67 @@
+# Target: aarch64-linux riscv64-linux
+# Output:
+
+data i64 $wide = 0x8000000000000002
+data i5 $narrow = 15
+
+fn i32 $select_low_bit(i64 %value) noinline {
+@entry:
+  %bit = trunc i64 %value to i1
+  %result = select i32 %bit, 1, 0
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %value = load volatile i64 $wide
+  %bit = trunc i64 %value to i1
+  br %bit, @fail, @check
+@check:
+  %selected = call i32 $select_low_bit(i64 %value)
+  %small = load volatile i5 $narrow
+  %sadd = saddof i5 %small, 1
+  %usub = usubof i5 %small, 16
+  %signed_high = smulh i64 %value, 2
+  %unsigned_high = umulh i64 %value, 2
+  %smul = smulof i64 %value, 2
+  %umul = umulof i64 %value, 2
+  %did_not_overflow = smulof i5 %small, 1
+  %select_ok = eq i32 %selected, 0
+  %signed_ok = eq i64 %signed_high, -1
+  %unsigned_ok = eq i64 %unsigned_high, 1
+  %both_high = and i1 %signed_ok, %unsigned_ok
+  %both_small = and i1 %sadd, %usub
+  %both_large = and i1 %smul, %umul
+  %fit_ok = eq i1 %did_not_overflow, false
+  %overflow_ok = and i1 %both_small, %both_large
+  %checks = and i1 %both_high, %overflow_ok
+  %control_ok = and i1 %select_ok, %fit_ok
+  %ok = and i1 %checks, %control_ok
+  # RV64 sign-extends 12-bit immediates. Subtracting -2048 needs +2048.
+  %base = trunc i64 %value to i32
+  %low = add i32 %base, -2048
+  %high = add i64 %value, 2047
+  %above = sub i32 %base, -2048
+  %below = xor i64 %value, -2049
+  %low_ok = eq i32 %low, -2046
+  %high_ok = eq i64 %high, 0x8000000000000801
+  %above_ok = eq i32 %above, 2050
+  %below_ok = eq i64 %below, 0x7ffffffffffff7fd
+  %inside = and i1 %low_ok, %high_ok
+  %outside = and i1 %above_ok, %below_ok
+  %bounds = and i1 %inside, %outside
+  %all = and i1 %ok, %bounds
+  # The immediate is sign-extended even for unsigned less-than.
+  %edge = sge i32 %low, -2048
+  %small_limit = ult i32 %base, 2047
+  %large_limit = uge i32 %above, 2048
+  %negative_limit = ugt i64 -2048, %value
+  %inside_limits = and i1 %edge, %small_limit
+  %outside_limits = and i1 %large_limit, %negative_limit
+  %limits = and i1 %inside_limits, %outside_limits
+  %valid = and i1 %all, %limits
+  %status = select i32 %valid, 0, 1
+  ret %status
+@fail:
+  ret 2
+}

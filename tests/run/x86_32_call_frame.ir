@@ -1,0 +1,75 @@
+# Target: x86_32-linux
+# Output:
+# A function can require aligned locals after any calling convention.
+# Discarding an x87 return must leave room for the next return value.
+data i32 $tag = 7
+
+fn i32 $frame(i32 %value) noinline {
+@entry:
+  %first = alloca i8, 24 align 16
+  %second = alloca i32, 3 align 16
+  store volatile i32 %value, %second
+  %first_address = ptrtoint ptr %first to i32
+  %second_address = ptrtoint ptr %second to i32
+  %addresses = or i32 %first_address, %second_address
+  %alignment = and i32 %addresses, 15
+  %saved = load volatile i32 %second
+  %result = add i32 %saved, %alignment
+  ret %result
+}
+
+fn cc(stdcall) i32 $via_stdcall(i32 %first, i32 %second) noinline {
+@entry:
+  %total = add i32 %first, %second
+  %inner = call i32 $frame(i32 %total)
+  %result = add i32 %inner, %first
+  ret %result
+}
+
+fn cc(fastcall) i32 $via_fastcall(i32 %first, i32 %second, i32 %third) noinline {
+@entry:
+  %partial = add i32 %first, %second
+  %total = add i32 %partial, %third
+  %inner = call i32 $frame(i32 %total)
+  %result = add i32 %inner, %first
+  ret %result
+}
+
+fn cc(thiscall) i32 $via_thiscall(ptr %object, i32 %value) noinline {
+@entry:
+  %field = load volatile i32 %object
+  %total = add i32 %field, %value
+  %result = call i32 $frame(i32 %total)
+  ret %result
+}
+
+fn f64 $identity(f64 %value) noinline {
+@entry:
+  ret %value
+}
+
+export fn i32 $main() {
+@entry:
+  %cdecl = call i32 $frame(i32 5)
+  %stdcall = call cc(stdcall) i32 $via_stdcall(i32 3, i32 4)
+  %fastcall = call cc(fastcall) i32 $via_fastcall(i32 2, i32 3, i32 4)
+  %thiscall = call cc(thiscall) i32 $via_thiscall(ptr $tag, i32 4)
+  %partial = add i32 %cdecl, %stdcall
+  %other = add i32 %fastcall, %thiscall
+  %integer = add i32 %partial, %other
+  %integer_ok = eq i32 %integer, 37
+  %integer_status = select i32 %integer_ok, 0, 1
+  %index = copy i32 0
+  jmp @loop
+@loop:
+  call f64 $identity(f64 2.5)
+  %index = add i32 %index, 1
+  %repeat = ult i32 %index, 16
+  br %repeat, @loop, @done
+@done:
+  %value = call f64 $identity(f64 4.5)
+  %float_ok = feq f64 %value, 4.5
+  %float_status = select i32 %float_ok, 0, 2
+  %status = or i32 %integer_status, %float_status
+  ret %status
+}

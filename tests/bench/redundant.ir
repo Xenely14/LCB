@@ -1,0 +1,39 @@
+extern fn i32 $printf(ptr, ...)
+
+# What a simple, unoptimizing frontend tends to emit: every local in its own
+# memory slot, re-read and re-written at every use.
+fn i64 $sum_naive(i64 %n) {
+@entry:
+  %total = alloca i64
+  store i64 0, %total
+  %i = alloca i64
+  store i64 0, %i
+  jmp @loop
+@loop:
+  %iv = load i64 %i
+  %more = ult i64 %iv, %n
+  br %more, @body, @done
+@body:
+  %a = load i64 %total
+  %b = load i64 %i
+  %c = load i64 %i
+  %step = mul i64 %b, %c
+  %zero = mul i64 %step, 0
+  %same = add i64 %step, %zero
+  %sum = add i64 %a, %same
+  store i64 %sum, %total
+  %iv2 = load i64 %i
+  %next = add i64 %iv2, 1
+  store i64 %next, %i
+  jmp @loop
+@done:
+  %result = load i64 %total
+  ret %result
+}
+
+export fn $main() {
+@entry:
+  %r = call i64 $sum_naive(i64 1000000)
+  call i32 $printf(ptr c"%lld\n", ..., i64 %r)
+  ret
+}

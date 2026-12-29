@@ -1,0 +1,35 @@
+# Output:
+
+data [4 x i8] $bytes = [29, 38, 47, 56]
+data [2 x ptr] $references = [$bytes + 2, $bytes + 3]
+data :str $greeting = s"hola"
+data ptr $pooled = s"pebble"
+data isize $delta = -4
+
+export fn i32 $main() {
+@entry:
+  %second_slot = elemptr ptr $references, 1
+  %first = load ptr $references
+  %second = load ptr %second_slot
+  %first_expected = ptradd $bytes, 2
+  %second_expected = ptradd $bytes, 3
+  %first_ok = eq ptr %first, %first_expected
+  %second_ok = eq ptr %second, %second_expected
+
+  %length_slot = fieldptr :str $greeting, 1
+  %length = load isize %length_slot
+  %descriptor = load ptr $pooled
+  %pooled_slot = fieldptr :str %descriptor, 1
+  %pooled_length = load isize %pooled_slot
+  %length_ok = eq isize %length, 4
+  %pooled_ok = eq isize %pooled_length, 6
+  %delta_value = load isize $delta
+  %delta_ok = eq isize %delta_value, -4
+
+  %references_ok = and i1 %first_ok, %second_ok
+  %strings_ok = and i1 %length_ok, %pooled_ok
+  %data_ok = and i1 %references_ok, %delta_ok
+  %ok = and i1 %data_ok, %strings_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

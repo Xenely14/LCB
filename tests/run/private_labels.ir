@@ -1,0 +1,24 @@
+# Output:
+# User labels must remain distinct from the pool, block labels, i386 GOT
+# thunk and Windows unwind data, even when both use the same spelling.
+data i32 $".LC0" = 13
+data ptr $marker = c"abcd"
+data i32 $".L6_0" = 7
+data i32 $".L_C0" = 5
+data i32 $".Lx86_32_get_pc_ax" = 6
+data i32 $"$unwind$main" = 11
+
+export fn i32 $main() {
+@entry:
+    %pool = load volatile i32 $".LC0"
+    %block = load volatile i32 $".L6_0"
+    %next = load volatile i32 $".L_C0"
+    %thunk = load volatile i32 $".Lx86_32_get_pc_ax"
+    %unwind = load volatile i32 $"$unwind$main"
+    %first = add i32 %pool, %block
+    %second = add i32 %next, %thunk
+    %total = add i32 %first, %second
+    %result = add i32 %total, %unwind
+    %code = sub i32 %result, 42
+    ret %code
+}

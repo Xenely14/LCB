@@ -1,0 +1,66 @@
+# Output:
+# The sign of i65 is bit 64. Deliberately put different values in the
+# padding of both operands. Division must ignore these unused bits.
+data [2 x i64] $numerator = [0, 1] align 16
+data [2 x i64] $denominator = [3, -2] align 16
+data i128 $wide_numerator = 0x8000000000000003a1b2c3d4e5f67890
+data i128 $wide_denominator = 0x11234567890abcdef
+
+data i64 $input = 0xffeeddccbbaa9a25
+data i64 $small = 21
+data i64 $large = 0x123456789ab
+
+# On i386 these use both the one-word and two-word divisor paths.
+fn i1 $divide64() noinline {
+@entry:
+  %number = load volatile i64 $input
+  %small = load volatile i64 $small
+  %large = load volatile i64 $large
+  %uq = udiv i64 %number, %small
+  %ur = urem i64 %number, %large
+  %sq = sdiv i64 %number, %large
+  %sr = srem i64 %number, %small
+  %uq_ok = eq i64 %uq, 878186733120016507
+  %ur_ok = eq i64 %ur, 1177423526357
+  %sq_ok = eq i64 %sq, -3855
+  %sr_ok = eq i64 %sr, -2
+  %unsigned = and i1 %uq_ok, %ur_ok
+  %signed = and i1 %sq_ok, %sr_ok
+  %ok = and i1 %unsigned, %signed
+  ret %ok
+}
+
+export fn i32 $main() {
+@entry:
+  %left = load volatile i65 $numerator
+  %right = load volatile i65 $denominator
+  %signed_r = srem i65 %left, %right
+  %signed_q = sdiv i65 %left, %right
+  %unsigned_q = udiv i65 %left, %right
+  %unsigned_r = urem i65 %left, %right
+  %signed_q_good = eq i65 %signed_q, -6148914691236517205
+  %signed_r_good = eq i65 %signed_r, -1
+  %unsigned_q_good = eq i65 %unsigned_q, 6148914691236517205
+  %unsigned_r_good = eq i65 %unsigned_r, 1
+  %signed_good = and i1 %signed_q_good, %signed_r_good
+  %unsigned_good = and i1 %unsigned_q_good, %unsigned_r_good
+  %odd_good = and i1 %signed_good, %unsigned_good
+  %wide_left = load volatile i128 $wide_numerator
+  %wide_right = load volatile i128 $wide_denominator
+  %wide_ur = urem i128 %wide_left, %wide_right
+  %wide_uq = udiv i128 %wide_left, %wide_right
+  %wide_sq = sdiv i128 %wide_left, %wide_right
+  %wide_sr = srem i128 %wide_left, %wide_right
+  %wide_uq_good = eq i128 %wide_uq, 0x778087f784eb1688
+  %wide_ur_good = eq i128 %wide_ur, 0xab5458db00998798
+  %wide_sq_good = eq i128 %wide_sq, -0x778087f784eb1681
+  %wide_sr_good = eq i128 %wide_sr, -0xe75d2e7d295f3801
+  %wide_unsigned_good = and i1 %wide_uq_good, %wide_ur_good
+  %wide_signed_good = and i1 %wide_sq_good, %wide_sr_good
+  %wide_good = and i1 %wide_unsigned_good, %wide_signed_good
+  %both = and i1 %odd_good, %wide_good
+  %words = call i1 $divide64()
+  %good = and i1 %both, %words
+  %status = select i32 %good, 0, 1
+  ret %status
+}

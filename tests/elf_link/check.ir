@@ -1,0 +1,27 @@
+extern data i32 $host_value
+extern data i32 $host_common
+extern data ptr $host_callback
+extern fn i32 $host_read(i32)
+
+data [3 x i8] $values = [11, 37, 61]
+data ptr $chosen = $values + 1
+
+export fn i32 $check_elf() {
+@entry:
+  %address = load ptr $chosen
+  %selected = load i8 %address
+  %value = load i32 $host_value
+  store i32 9, $host_common
+  %direct = call i32 $host_read(i32 3)
+  %callback = load ptr $host_callback
+  %indirect = call i32 %callback(i32 7)
+  %pointer_ok = eq i8 %selected, 37
+  %value_ok = eq i32 %value, 71
+  %direct_ok = eq i32 %direct, 83
+  %indirect_ok = eq i32 %indirect, 87
+  %data_ok = and i1 %pointer_ok, %value_ok
+  %calls_ok = and i1 %direct_ok, %indirect_ok
+  %ok = and i1 %data_ok, %calls_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

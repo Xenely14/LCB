@@ -1,0 +1,16 @@
+extern fn i32 $fprintf(ptr, ptr, ...)
+extern fn i32 $copy_probe()
+extern data ptr $stderr
+
+export fn i32 $main() {
+@entry:
+  %copied = call i32 $copy_probe()
+  %failed = eq i32 %copied, 0
+  br %failed, @fail, @print
+@print:
+  %err = load ptr $stderr
+  call i32 $fprintf(ptr %err, ptr c"dynlink ok\n", ...)
+  ret 0
+@fail:
+  ret 1
+}

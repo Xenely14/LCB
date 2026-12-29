@@ -1,0 +1,17 @@
+# Output:
+# A null environment is an explicit argument, even on targets with a zero register.
+fn i1 $empty(env %context) noinline {
+@entry:
+  %missing = eq ptr %context, null
+  ret %missing
+}
+
+export fn i32 $main() {
+@entry:
+  %context = alloca i32
+  %first = call i1 env %context $empty()
+  %second = call i1 env null $empty()
+  %ok = ult i1 %first, %second
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

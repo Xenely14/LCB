@@ -1,0 +1,55 @@
+type :StackWord = struct { i16 }
+
+extern fn i64 $c_stack(i64, i64, i64, i64, i64, i64, i64, i64, i8 sext, i8 sext, :StackWord, i16 zext, i64)
+extern fn i128 $c_pair(i64, i128, i64)
+extern fn i64 $c_cursor(valist)
+
+export fn i64 $ir_stack(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, i8 sext %first, i8 sext %second, :StackWord %word, i16 zext %third, i64 %last) {
+@entry:
+  %ret = call i64 $c_stack(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, i8 sext %first, i8 sext %second, :StackWord %word, i16 zext %third, i64 %last)
+  ret %ret
+}
+
+export fn i128 $ir_pair(i64 %first, i128 %pair, i64 %last) {
+@entry:
+  %ret = call i128 $c_pair(i64 %first, i128 %pair, i64 %last)
+  ret %ret
+}
+
+export fn i64 $ir_cursor(valist %list) {
+@entry:
+  %value = call i64 $c_cursor(valist %list)
+  %first = vaarg i32 %list
+  %same = eq i32 %first, 43
+  %ret = select i64 %same, %value, -1
+  ret %ret
+}
+
+export fn i64 $ir_call_apple() {
+@entry:
+  %word = alloca :StackWord
+  store i16 4, %word
+  %ret = call i64 $c_stack(i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8, i8 sext -4, i8 sext 3, :StackWord %word, i16 zext 1036, i64 9)
+  ret %ret
+}
+
+fn i64 $offset(env %context, i64 %value) noinline {
+@entry:
+  %base = load i64 %context
+  %result = add i64 %base, %value
+  ret %result
+}
+
+fn i64 $apply(ptr %code, ptr %context) noinline {
+@entry:
+  %result = call i64 env %context %code(i64 32)
+  ret %result
+}
+
+export fn i64 $ir_check_closure(i64 %value) {
+@entry:
+  %context = alloca i64
+  store i64 %value, %context
+  %result = call i64 $apply(ptr $offset, ptr %context)
+  ret %result
+}

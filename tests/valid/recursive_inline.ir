@@ -1,0 +1,17 @@
+fn i32 $fact(i32 %n) inline {
+@entry:
+  %zero = eq i32 %n, 0
+  br %zero, @base, @step
+@base:
+  ret 1
+@step:
+  %m = sub i32 %n, 1
+  %r = call i32 $fact(i32 %m)
+  %v = mul i32 %n, %r
+  ret %v
+}
+export fn $main() {
+@entry:
+  %r = call i32 $fact(i32 5)
+  ret
+}

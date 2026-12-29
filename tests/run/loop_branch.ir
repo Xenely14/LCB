@@ -1,0 +1,133 @@
+# Output:
+
+data [4 x i8] $increments = [2, 9, 1, 1]
+
+fn i32 $rotate(isize %limit) noinline {
+@entry:
+  jmp @head
+@head:
+  %index = phi isize [@entry: 0], [@body: %next]
+  %left = phi i32 [@entry: 7], [@body: %right]
+  %right = phi i32 [@entry: 3], [@body: %left]
+  %done = sge isize %index, %limit
+  br %done, @finish, @body
+@body:
+  %address = ptradd $increments, %index
+  %byte = load i8 %address
+  %step = zext i8 %byte to isize
+  %next = add isize %index, %step
+  jmp @head
+@finish:
+  %tens = mul i32 %left, 10
+  %answer = add i32 %tens, %right
+  ret %answer
+}
+
+# Continue on the false edge. The exit needs the value before the swap.
+fn i32 $last(i32 %count) noinline {
+@entry:
+  %empty = eq i32 %count, 0
+  br %empty, @done, @loop
+@loop:
+  %left = phi i32 [@entry: 7], [@loop: %right]
+  %right = phi i32 [@entry: 3], [@loop: %left]
+  %remaining = phi i32 [@entry: %count], [@loop: %next]
+  %next = sub i32 %remaining, 1
+  %end = eq i32 %next, 0
+  br %end, @done, @loop
+@done:
+  %last = phi i32 [@entry: 0], [@loop: %left]
+  ret %last
+}
+
+fn i32 $update(i8 %condition, i32 %value) noinline {
+@entry:
+  %negative = slt i8 %condition, 0
+  br %negative, @dec, @join
+@dec:
+  %previous = sub i32 %value, 1
+  jmp @join
+@join:
+  %result = phi i32 [@entry: %value], [@dec: %previous]
+  ret %result
+}
+
+fn i32 $both(f64 %value, i16 %count) noinline {
+@entry:
+  %below = fle f64 %value, 4.0
+  %positive = sgt i16 %count, 0
+  %valid = and i1 %positive, %below
+  br %valid, @yes, @no
+@yes:
+  ret 0
+@no:
+  ret 1
+}
+
+fn i32 $either(f64 %value, i16 %count) noinline {
+@entry:
+  %unordered = funo f64 %value, 0.0
+  %negative = slt i16 %count, 0
+  %valid = or i1 %unordered, %negative
+  br %valid, @yes, @no
+@yes:
+  ret 0
+@no:
+  ret 1
+}
+
+fn i1 $wide(i96 %value) noinline {
+@entry:
+  %is_zero = eq i96 %value, 0
+  br %is_zero, @zero, @nonzero
+@zero:
+  ret false
+@nonzero:
+  ret true
+}
+
+export fn i32 $main() {
+@entry:
+  %no_trips = call i32 $rotate(isize -1)
+  %one_trip = call i32 $rotate(isize 1)
+  %two_trips = call i32 $rotate(isize 3)
+  %x = eq i32 %no_trips, 73
+  %y = eq i32 %one_trip, 37
+  %z = eq i32 %two_trips, 73
+  %xy = and i1 %x, %y
+  %rotated = and i1 %xy, %z
+  %empty = call i32 $last(i32 0)
+  %odd = call i32 $last(i32 7)
+  %even = call i32 $last(i32 8)
+  %empty_ok = eq i32 %empty, 0
+  %odd_ok = eq i32 %odd, 7
+  %even_ok = eq i32 %even, 3
+  %pair = and i1 %odd_ok, %even_ok
+  %last_ok = and i1 %empty_ok, %pair
+  %loops_ok = and i1 %rotated, %last_ok
+  %updated = call i32 $update(i8 -128, i32 0)
+  %same = call i32 $update(i8 127, i32 0)
+  %u = eq i32 %updated, -1
+  %v = eq i32 %same, 0
+  %conditional = and i1 %u, %v
+  %is_wide = call i1 $wide(i96 18446744073709551616)
+  %first = and i1 %loops_ok, %conditional
+  %integers_ok = and i1 %first, %is_wide
+  %nan = bitcast i64 9221120237041090560 to f64
+  %a = call i32 $both(f64 4.0, i16 32767)
+  %b = call i32 $both(f64 %nan, i16 1)
+  %c = call i32 $both(f64 3.0, i16 -1)
+  %d = call i32 $either(f64 %nan, i16 0)
+  %e = call i32 $either(f64 0.0, i16 -32768)
+  %f = call i32 $either(f64 1.0, i16 0)
+  %ad = or i32 %a, %d
+  %ade = or i32 %ad, %e
+  %bc = and i32 %b, %c
+  %bcf = and i32 %bc, %f
+  %zeros = eq i32 %ade, 0
+  %ones = eq i32 %bcf, 1
+  %branches = and i1 %zeros, %ones
+  %ok = and i1 %integers_ok, %branches
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

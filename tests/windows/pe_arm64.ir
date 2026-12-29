@@ -1,0 +1,90 @@
+extern import fn $RaiseException(i32, i32, i32, ptr)
+data tls i32 $count = 41
+type :Hfa = struct { f64, f64, f64 }
+
+# dllexport alone must make the function visible to the PE linker.
+fn i32 $answer() dllexport {
+@entry:
+  ret 43
+}
+
+export fn $raise_from_ir(ptr %code) dllexport {
+@entry:
+  %first = load i32 %code
+  call $RaiseException(i32 %first, i32 0, i32 0, ptr null)
+  ret
+}
+
+export fn i32 $next_count() dllexport {
+@entry:
+  %address = tlsaddr $count
+  %previous = load i32 %address
+  %next = add i32 %previous, 1
+  store i32 %next, %address
+  ret %next
+}
+
+export fn i32 $read_arguments(i32 %marker, f64 %named, ...) dllexport {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %first = vaarg i32 %list
+  %floating = vaarg f64 %list
+  %aggregate = vaarg :Hfa %list
+  %tail_address = fieldptr :Hfa %aggregate, 2
+  %tail = load f64 %tail_address
+  %fourth = vaarg i32 %list
+  %fifth = vaarg i32 %list
+  %sixth = vaarg i32 %list
+  %seventh = vaarg i32 %list
+  %last = vaarg i32 %list
+  %named_int = fptosi f64 %named to i32
+  %float_int = fptosi f64 %floating to i32
+  %tail_int = fptosi f64 %tail to i32
+  %a = add i32 %marker, %named_int
+  %b = add i32 %first, %float_int
+  %c = add i32 %tail_int, %last
+  %ab = add i32 %a, %b
+  %result = add i32 %ab, %c
+  ret %result
+}
+
+export fn i32 $pass_arguments(ptr %callback) dllexport {
+@entry:
+  %aggregate = alloca :Hfa
+  %second = fieldptr :Hfa %aggregate, 1
+  %third = fieldptr :Hfa %aggregate, 2
+  store f64 1.0, %aggregate
+  store f64 2.0, %second
+  store f64 3.0, %third
+  %result = call i32 %callback(i32 3, f64 4.5, ..., i32 7, f64 6.5, :Hfa %aggregate, i32 10, i32 11, i32 12, i32 13, i32 14)
+  ret %result
+}
+
+export fn i32 $stack_probe(isize %bytes, ptr %exception) dllexport {
+@entry:
+  %fixed = alloca [12288 x i8]
+  %variable = alloca i8, %bytes
+  %end = sub isize %bytes, 1
+  %fixed_end = ptradd %fixed, 12287
+  %variable_end = ptradd %variable, %end
+  store volatile i8 17, %fixed
+  store volatile i8 19, %fixed_end
+  store volatile i8 23, %variable
+  store volatile i8 29, %variable_end
+  %should_raise = ne ptr %exception, null
+  br %should_raise, @raise, @result
+@raise:
+  call $raise_from_ir(ptr %exception)
+  jmp @result
+@result:
+  %a = load volatile i8 %fixed
+  %b = load volatile i8 %fixed_end
+  %c = load volatile i8 %variable
+  %d = load volatile i8 %variable_end
+  %first = add i8 %a, %b
+  %second = add i8 %c, %d
+  %value = add i8 %first, %second
+  %total = zext i8 %value to i32
+  ret %total
+}

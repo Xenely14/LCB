@@ -1,0 +1,12 @@
+# Calls $lib_square, defined only in libmath.ir and never linked in
+# directly: the whole point is to make the linker actually pull it out of
+# the archive tests/archive_test.c builds around libmath.o.
+extern fn i32 $printf(ptr, ...)
+extern fn i32 $lib_square(i32 %x)
+
+export fn i32 $main() {
+@entry:
+  %r = call i32 $lib_square(i32 7)
+  call i32 $printf(ptr c"%d\n", ..., i32 %r)
+  ret 0
+}

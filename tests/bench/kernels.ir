@@ -1,0 +1,185 @@
+extern fn ptr $memset(ptr, i32, isize)
+data [2000000 x i8] $sieve = zero
+
+export fn i64 $ir_sieve(ptr %input, ptr %extra) noinline {
+@entry:
+  call ptr $memset(ptr $sieve, i32 0, isize 2000000)
+  %i = copy isize 2
+  jmp @outer
+@outer:
+  %i_sq = mul isize %i, %i
+  %outer_done = uge isize %i_sq, 2000000
+  br %outer_done, @count_init, @check_prime
+@check_prime:
+  %pi = ptradd $sieve, %i
+  %vi = load i8 %pi
+  %is_prime = eq i8 %vi, 0
+  br %is_prime, @mark_init, @outer_next
+@mark_init:
+  %j = copy isize %i_sq
+  jmp @mark_loop
+@mark_loop:
+  %mark_done = uge isize %j, 2000000
+  br %mark_done, @outer_next, @mark_one
+@mark_one:
+  %pj = ptradd $sieve, %j
+  store i8 1, %pj
+  %j = add isize %j, %i
+  jmp @mark_loop
+@outer_next:
+  %i = add isize %i, 1
+  jmp @outer
+@count_init:
+  %k = copy isize 2
+  %count = copy i64 0
+  jmp @count_loop
+@count_loop:
+  %count_done = uge isize %k, 2000000
+  br %count_done, @finish, @count_check
+@count_check:
+  %pk = ptradd $sieve, %k
+  %vk = load i8 %pk
+  %k_prime = eq i8 %vk, 0
+  br %k_prime, @count_inc, @count_next
+@count_inc:
+  %count = add i64 %count, 1
+  jmp @count_next
+@count_next:
+  %k = add isize %k, 1
+  jmp @count_loop
+@finish:
+  ret %count
+}
+
+export fn i64 $ir_mandelbrot(ptr %input, ptr %extra) noinline {
+@entry:
+  %checksum = copy i64 0
+  %row = copy i32 0
+  jmp @row_test
+@row_test:
+  %rows_done = eq i32 %row, 384
+  br %rows_done, @finish, @row_setup
+@row_setup:
+  %row_number = sitofp i32 %row to f64
+  %row_offset = fsub f64 %row_number, 192.0
+  %point_im = fmul f64 %row_offset, 0.0078125
+  %column = copy i32 0
+  jmp @column_test
+@column_test:
+  %columns_done = eq i32 %column, 512
+  br %columns_done, @row_next, @pixel_setup
+@pixel_setup:
+  %column_number = sitofp i32 %column to f64
+  %column_offset = fsub f64 %column_number, 256.0
+  %point_re = fmul f64 %column_offset, 0.0078125
+  %real = copy f64 0.0
+  %imaginary = copy f64 0.0
+  %steps = copy i32 0
+  jmp @pixel_test
+@pixel_test:
+  %real_square = fmul f64 %real, %real
+  %imaginary_square = fmul f64 %imaginary, %imaginary
+  %magnitude_squared = fadd f64 %real_square, %imaginary_square
+  %within_radius = fle f64 %magnitude_squared, 4.0
+  %within_limit = ult i32 %steps, 96
+  %iterate = and i1 %within_radius, %within_limit
+  br %iterate, @pixel_step, @pixel_done
+@pixel_step:
+  %doubled_real = fadd f64 %real, %real
+  %term_im = fmul f64 %doubled_real, %imaginary
+  %term_re = fsub f64 %real_square, %imaginary_square
+  %real = fadd f64 %term_re, %point_re
+  %imaginary = fadd f64 %term_im, %point_im
+  %steps = add i32 %steps, 1
+  jmp @pixel_test
+@pixel_done:
+  %pixel_steps = zext i32 %steps to i64
+  %checksum = add i64 %checksum, %pixel_steps
+  %column = add i32 %column, 1
+  jmp @column_test
+@row_next:
+  %row = add i32 %row, 1
+  jmp @row_test
+@finish:
+  ret %checksum
+}
+
+export fn i64 $ir_search(ptr %sorted, ptr %keys) noinline {
+@entry:
+  %index = copy isize 0
+  %checksum = copy i64 0
+  jmp @query
+@query:
+  %queries_done = eq isize %index, 32768
+  br %queries_done, @finish, @setup
+@setup:
+  %key_address = elemptr i32 %keys, %index
+  %key = load i32 %key_address
+  %low = copy i32 0
+  %high = copy i32 131072
+  jmp @bounds
+@bounds:
+  %searching = ult i32 %low, %high
+  br %searching, @probe, @next
+@probe:
+  %sum = add i32 %low, %high
+  %middle = lshr i32 %sum, 1
+  %offset = zext i32 %middle to isize
+  %address = elemptr i32 %sorted, %offset
+  %value = load i32 %address
+  %below = slt i32 %value, %key
+  br %below, @raise_low, @lower_high
+@raise_low:
+  %low = add i32 %middle, 1
+  jmp @bounds
+@lower_high:
+  %high = copy i32 %middle
+  jmp @bounds
+@next:
+  %answer = zext i32 %low to i64
+  %checksum = add i64 %checksum, %answer
+  %index = add isize %index, 1
+  jmp @query
+@finish:
+  ret %checksum
+}
+
+export fn i64 $ir_chase(ptr %links, ptr %extra) noinline {
+@entry:
+  %step = copy i32 0
+  %position = copy i32 0
+  %checksum = copy i64 0
+  jmp @loop
+@loop:
+  %done = eq i32 %step, 524288
+  br %done, @finish, @advance
+@advance:
+  %offset = zext i32 %position to isize
+  %address = elemptr i32 %links, %offset
+  %position = load i32 %address
+  %value = zext i32 %position to i64
+  %checksum = add i64 %checksum, %value
+  %step = add i32 %step, 1
+  jmp @loop
+@finish:
+  ret %checksum
+}
+
+export fn i64 $ir_integer(ptr %seed, ptr %extra) noinline {
+@entry:
+  %value = load i64 %seed
+  %step = copy i32 0
+  jmp @loop
+@loop:
+  %done = eq i32 %step, 1000000
+  br %done, @finish, @mix
+@mix:
+  %bits = lshr i64 %value, 17
+  %mixed = xor i64 %value, %bits
+  %product = mul i64 %mixed, 7319936632422683443
+  %value = add i64 %product, 17932161
+  %step = add i32 %step, 1
+  jmp @loop
+@finish:
+  ret %value
+}

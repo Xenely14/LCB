@@ -1,0 +1,35 @@
+#ifndef MACHO_H
+#define MACHO_H
+
+#include "ir/ir.h"
+
+enum {
+    MACHO_SECTION_NAME_SIZE = 16,
+    MACHO_MAX_SECTIONS = 255,
+    MACHO_SECTION_TYPE = 0xff,
+    MACHO_REGULAR = 0,
+    MACHO_ZEROFILL = 1,
+    MACHO_INIT_POINTERS = 9,
+    MACHO_TERM_POINTERS = 10,
+    MACHO_GB_ZEROFILL = 12,
+    MACHO_TLS_DATA = 0x11,
+    MACHO_TLS_BSS = 0x12,
+    MACHO_TLS_VARS = 0x13
+};
+
+#define MACHO_INSTRUCTIONS 0x80000400u
+#define MACHO_CPU_X86_64 0x01000007u
+#define MACHO_CPU_ARM64 0x0100000cu
+
+enum {
+    MACHO_ARM64_UNSIGNED = 0, MACHO_ARM64_BRANCH26 = 2,
+    MACHO_ARM64_PAGE21 = 3, MACHO_ARM64_PAGEOFF12 = 4,
+    MACHO_ARM64_GOT_PAGE21 = 5, MACHO_ARM64_GOT_PAGEOFF12 = 6,
+    MACHO_ARM64_TLVP_PAGE21 = 8, MACHO_ARM64_TLVP_PAGEOFF12 = 9,
+    MACHO_ARM64_ADDEND = 10
+};
+
+uint64_t macho_signature_size(uint64_t image_size);
+void macho_sign(Buffer *image, uint64_t text_size, bool executable);
+
+#endif

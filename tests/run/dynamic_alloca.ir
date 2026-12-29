@@ -1,0 +1,109 @@
+# Output:
+
+fn i32 $reassigned() noinline {
+@entry:
+  %pointer = alloca i32
+  %other = alloca i32
+  store i32 1, %pointer
+  store i32 2, %other
+  %pointer = copy ptr %other
+  %value = load i32 %pointer
+  %status = sub i32 2, %value
+  ret %status
+}
+
+fn i32 $scratch(isize %length) noinline {
+@entry:
+  %permanent = alloca i32
+  %first = alloca i16, %length align 64
+  %last = sub isize %length, 1
+  %first_tail = elemptr i16 %first, %last
+  %left = ptrtoint ptr %first to i32
+  %mask = and i32 %left, 63
+  store i32 109, %permanent
+  store i16 47, %first_tail
+  jmp @loop
+@loop:
+  %iteration = phi i32 [@entry: 0], [@loop: %increment]
+  %anchor = phi ptr [@entry: %first], [@loop: %saved]
+  %buffer = alloca i32, %length align 32
+  %bytes = mul isize %length, 4
+  %address = ptrtoint ptr %buffer to i32
+  %misaligned = and i32 %address, 31
+  %first_iteration = eq i32 %iteration, 0
+  %saved = select ptr %first_iteration, %buffer, %anchor
+  memset %buffer, 7, %bytes
+  %increment = add i32 %iteration, 1
+  %more = ult i32 %increment, 3
+  br %more, @loop, @done
+@done:
+  %distinct = ne ptr %buffer, %saved
+  %stored = load i32 %permanent
+  %wide = load i16 %first_tail
+  %extended = zext i16 %wide to i32
+  %last_buffer = elemptr i32 %buffer, %last
+  %filled = load i32 %last_buffer
+  %first_ok = eq i32 %mask, 0
+  %second_ok = eq i32 %misaligned, 0
+  %static_ok = eq i32 %stored, 109
+  %dynamic_ok = eq i32 %extended, 47
+  %fill_ok = eq i32 %filled, 117901063
+  %alignment_ok = and i1 %first_ok, %second_ok
+  %old_ok = and i1 %static_ok, %dynamic_ok
+  %buffers_ok = and i1 %fill_ok, %distinct
+  %frame_ok = and i1 %old_ok, %alignment_ok
+  %ok = and i1 %frame_ok, %buffers_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+fn i32 $read(ptr %address) noinline {
+@entry:
+  %value = load volatile i32 %address
+  ret %value
+}
+
+fn i32 $fixed_alignment() noinline {
+@entry:
+  %fixed = alloca i32 align 16
+  store volatile i32 49, %fixed
+  %value = call i32 $read(ptr %fixed)
+  %address = ptrtoint ptr %fixed to isize
+  %padding = and isize %address, 15
+  %aligned = eq isize %padding, 0
+  %read_ok = eq i32 %value, 49
+  %ok = and i1 %aligned, %read_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+fn i32 $repeat_constant() noinline {
+@entry:
+  jmp @loop
+@loop:
+  %iteration = phi i32 [@entry: 0], [@loop: %increment]
+  %previous = phi ptr [@entry: null], [@loop: %remembered]
+  %fresh = alloca i32
+  %first = eq i32 %iteration, 0
+  %remembered = select ptr %first, %fresh, %previous
+  %increment = add i32 %iteration, 1
+  store volatile i32 %increment, %fresh
+  %again = ult i32 %increment, 4
+  br %again, @loop, @done
+@done:
+  %value = load volatile i32 %remembered
+  %status = sub i32 %value, 1
+  ret %status
+}
+
+export fn i32 $main() {
+@entry:
+  %first = call i32 $reassigned()
+  %second = call i32 $scratch(isize 1253)
+  %third = call i32 $fixed_alignment()
+  %fourth = call i32 $repeat_constant()
+  %allocations = or i32 %first, %second
+  %frame = or i32 %third, %fourth
+  %status = or i32 %allocations, %frame
+  ret %status
+}

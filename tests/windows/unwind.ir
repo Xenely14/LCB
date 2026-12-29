@@ -1,0 +1,35 @@
+# Keeps many values alive across a call, in a large and dynamic frame: the
+# function has to save registers, and unwinding through it has to restore them.
+# Unrolling every page probe here would exceed the Win64 prologue size limit.
+extern fn $raise_exception()
+
+export fn i64 $busy_frame(i64 %seed, f64 %real, isize %count) section ".frames" {
+@entry:
+  %fixed = alloca [262144 x i8]
+  %dynamic = alloca i64, %count
+  memset %fixed, 0, 262144
+  %a = add i64 %seed, 1
+  %b = add i64 %seed, 2
+  %c = add i64 %seed, 3
+  %d = add i64 %seed, 4
+  %e = add i64 %seed, 5
+  %f = add i64 %seed, 6
+  %g = add i64 %seed, 7
+  %x = fadd f64 %real, 1.0
+  %y = fadd f64 %real, 2.0
+  %z = fadd f64 %real, 3.0
+  store i64 %a, %dynamic
+  call $raise_exception()
+  %sum = load i64 %dynamic
+  %sum = add i64 %sum, %b
+  %sum = add i64 %sum, %c
+  %sum = add i64 %sum, %d
+  %sum = add i64 %sum, %e
+  %sum = add i64 %sum, %f
+  %sum = add i64 %sum, %g
+  %reals = fadd f64 %x, %y
+  %reals = fadd f64 %reals, %z
+  %whole = fptosi f64 %reals to i64
+  %sum = add i64 %sum, %whole
+  ret %sum
+}

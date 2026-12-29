@@ -1,0 +1,42 @@
+# Output:
+
+fn i32 $classify() noinline {
+@entry:
+  %wrapped = add isize 4294967295, 2
+  switch isize %wrapped, @elsewhere [ 0..3: @low ]
+@low:
+  ret 1
+@elsewhere:
+  ret 0
+}
+
+export fn i32 $main() {
+@entry:
+  %narrow = eq isize sizeof ptr, 4
+  %signed_bits = add isize 2147483647, 1
+  %negative = slt isize %signed_bits, 0
+  %sign_ok = eq i1 %negative, %narrow
+  %signed_extension = sext isize %signed_bits to i64
+  %expected_signed = select i64 %narrow, -2147483648, 2147483648
+  %signed_ok = eq i64 %signed_extension, %expected_signed
+  %unsigned_extension = zext isize -1 to i64
+  %expected_unsigned = select i64 %narrow, 4294967295, -1
+  %unsigned_ok = eq i64 %unsigned_extension, %expected_unsigned
+  %wrapped = add isize 4294967295, 2
+  %quotient = udiv isize %wrapped, 2
+  %expected_quotient = select isize %narrow, 0, 2147483648
+  %quotient_ok = eq isize %quotient, %expected_quotient
+  %shifted = ashr isize %signed_bits, 31
+  %expected_shift = select isize %narrow, -1, 1
+  %shift_ok = eq isize %shifted, %expected_shift
+  %classification = call i32 $classify()
+  %expected_class = zext i1 %narrow to i32
+  %switch_ok = eq i32 %classification, %expected_class
+  %extensions_ok = and i1 %signed_ok, %unsigned_ok
+  %arithmetic_ok = and i1 %quotient_ok, %shift_ok
+  %control_ok = and i1 %sign_ok, %switch_ok
+  %values_ok = and i1 %extensions_ok, %arithmetic_ok
+  %ok = and i1 %values_ok, %control_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

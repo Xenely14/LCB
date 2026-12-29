@@ -1,0 +1,55 @@
+# Two adjacent loops need distinct preheaders and new phi results. The
+# second loop also has two back edges, both using the same invariant.
+# With n = 3 the second loop visits 14, 18, 22, 30 or 16, 20, 28.
+# Output:
+
+fn i32 $loops(i32 %n, i1 %flag) noinline {
+@entry:
+  br %flag, @left, @right
+@left:
+  jmp @first
+@right:
+  jmp @first
+@first:
+  %i = phi i32 [@left: 1], [@right: 2], [@first: %next]
+  %step = mul i32 %n, 2
+  %next = add i32 %i, %step
+  %more = slt i32 %next, 12
+  br %more, @first, @middle
+@middle:
+  br %flag, @a, @b
+@a:
+  %one = add i32 %next, 1
+  jmp @second
+@b:
+  %two = add i32 %next, 2
+  jmp @second
+@second:
+  %j = phi i32 [@a: %one], [@b: %two], [@slow: %small], [@fast: %large]
+  %stride = add i32 %n, 1
+  %done = sge i32 %j, 26
+  br %done, @exit, @choose
+@choose:
+  %early = slt i32 %j, 20
+  br %early, @slow, @fast
+@slow:
+  %small = add i32 %j, %stride
+  jmp @second
+@fast:
+  %double = mul i32 %stride, 2
+  %large = add i32 %j, %double
+  jmp @second
+@exit:
+  ret %j
+}
+
+export fn i32 $main() {
+@entry:
+  %x = call i32 $loops(i32 3, i1 1)
+  %y = call i32 $loops(i32 3, i1 0)
+  %left = eq i32 %x, 30
+  %right = eq i32 %y, 28
+  %ok = and i1 %left, %right
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

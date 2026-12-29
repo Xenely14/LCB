@@ -1,0 +1,45 @@
+# Output:
+# A two-word integer must leave the following words alone. Comparisons and
+# right shifts must use the declared width despite nonzero padding.
+data [4 x i32] $words = [0, 0, 123, 456] align 16
+data [4 x i32] $padded = [0, 16, -1, -1] align 16
+data i65 $top = 36893488147419103231
+data i8 $narrow = 255
+data [2 x i64] $word_padding = [0, 4294967296] align 16
+
+export fn i32 $main() {
+@entry:
+  store volatile i64 42, $words
+  %next = elemptr i32 $words, 2
+  %sentinel = load volatile i32 %next
+  %good_store = eq i32 %sentinel, 123
+  %original = load volatile i37 $padded
+  %negative = slt i37 %original, 0
+  %shifted = ashr i37 %original, 36
+  %sign = trunc i37 %shifted to i32
+  %sign_is_set = eq i32 %sign, -1
+  %logical = lshr i37 %original, 36
+  %single = eq i37 %logical, 1
+  %limit = load volatile i65 $top
+  %wrapped = add i65 %limit, 1
+  %zero = eq i65 %wrapped, 0
+  store volatile i65 %wrapped, $top
+  %high_bytes = ptradd $top, 12
+  %padding = load volatile i32 %high_bytes
+  %wide_padding_clear = eq i32 %padding, 0
+  %fraction = load volatile i7 $narrow
+  store volatile i7 %fraction, $narrow
+  %stored = load volatile i8 $narrow
+  %narrow_padding_clear = eq i8 %stored, 127
+  %first = and i1 %good_store, %negative
+  %second = and i1 %sign_is_set, %single
+  %shift_and_store = and i1 %first, %second
+  %padding_clear = and i1 %wide_padding_clear, %narrow_padding_clear
+  %widths_correct = and i1 %zero, %padding_clear
+  %word = load volatile i96 $word_padding
+  %word_is_zero = eq i96 %word, 0
+  %memory_correct = and i1 %shift_and_store, %widths_correct
+  %success = and i1 %memory_correct, %word_is_zero
+  %status = select i32 %success, 0, 1
+  ret %status
+}

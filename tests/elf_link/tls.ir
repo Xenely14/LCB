@@ -1,0 +1,46 @@
+export data tls i32 $ir_tls = 23 align 32
+data tls i32 $ir_zero = zero align 16 section ".tdata.empty"
+data i32 $source = 193
+data tls ptr $ir_pointer = $source
+extern data tls i32 $host_tls
+extern fn i32 $prepare_tls()
+extern fn i32 $host_tls_step(i32)
+
+export fn i32 $check_elf() {
+@entry:
+  %prepared = call i32 $prepare_tls()
+  %ready = eq i32 %prepared, 0
+  br %ready, @body, @fail
+@body:
+  %local = tlsaddr $ir_tls
+  %zero = tlsaddr $ir_zero
+  %foreign = tlsaddr $host_tls
+  %pointer_address = tlsaddr $ir_pointer
+  %pointer = load ptr %pointer_address
+  %pointed_value = load i32 %pointer
+  %local_value = load i32 %local
+  %zero_value = load i32 %zero
+  %foreign_value = load i32 %foreign
+  store i32 27, %local
+  %result = call i32 $host_tls_step(i32 11)
+  %foreign_after_call = load i32 %foreign
+  %foreign_address = ptrtoint ptr %foreign to i64
+  %alignment = and i64 %foreign_address, 63
+  %aligned = eq i64 %alignment, 0
+  %local_ok = eq i32 %local_value, 23
+  %zero_ok = eq i32 %zero_value, 0
+  %foreign_ok = eq i32 %foreign_value, 71
+  %pointer_ok = eq i32 %pointed_value, 193
+  %result_ok = eq i32 %result, 109
+  %updated_ok = eq i32 %foreign_after_call, 82
+  %locals_ok = and i1 %local_ok, %zero_ok
+  %initial_ok = and i1 %foreign_ok, %pointer_ok
+  %updates_ok = and i1 %result_ok, %updated_ok
+  %data_ok = and i1 %locals_ok, %initial_ok
+  %state_ok = and i1 %aligned, %updates_ok
+  %ok = and i1 %state_ok, %data_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+@fail:
+  ret %prepared
+}

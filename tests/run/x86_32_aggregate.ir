@@ -1,0 +1,55 @@
+# Target: x86_32-linux
+# Output:
+type :Big = struct { [17 x i32], i32 }
+type :Small = packed struct { i8, i16 }
+type :Aligned = union align 16 { i32, f64 }
+
+fn :Big $update(i32 %base, :Big %value, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %small = vaarg :Small %list
+  %aligned = vaarg :Aligned %list
+  %tail = vaarg i32 %list
+  %small_field = fieldptr :Small %small, 1
+  %word = load i16 %small_field align 1
+  %wide = zext i16 %word to i32
+  %extra = load i32 %aligned
+  %address = ptrtoint ptr %aligned to i32
+  %misalignment = and i32 %address, 15
+  %a = add i32 %base, %wide
+  %b = add i32 %extra, %tail
+  %subtotal = add i32 %a, %b
+  %result = sub i32 %subtotal, %misalignment
+  %last = fieldptr :Big %value, 1
+  store i32 %result, %last
+  ret %value
+}
+
+export fn i32 $main() {
+@entry:
+  %big = alloca :Big
+  %small = alloca :Small
+  %aligned = alloca :Aligned
+  %small_field = fieldptr :Small %small, 1
+  %last = fieldptr :Big %big, 1
+  memset %big, 0, sizeof :Big
+  store i32 101, %big
+  store i32 37, %last
+  store i8 0, %small
+  store i16 503, %small_field align 1
+  store i32 52, %aligned
+  call :Big $update(i32 3, :Big %big, ..., :Small %small, :Aligned %aligned, i32 7)
+  %result = call :Big $update(i32 11, :Big %big, ..., :Small %small, :Aligned %aligned, i32 19)
+  %result_last = fieldptr :Big %result, 1
+  %first = load i32 %result
+  %changed = load i32 %result_last
+  %original = load i32 %last
+  %first_ok = eq i32 %first, 101
+  %last_ok = eq i32 %changed, 585
+  %original_ok = eq i32 %original, 37
+  %result_ok = and i1 %first_ok, %last_ok
+  %ok = and i1 %result_ok, %original_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

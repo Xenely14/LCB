@@ -1,0 +1,45 @@
+data tls i32 $sequence = zero
+data ptr $detach_flags = zero
+
+export fn $record_notification(i32 %digit, i32 %flag, i32 %reason) noinline {
+@entry:
+  %detach = eq i32 %reason, 0
+  br %detach, @on_detach, @on_thread
+@on_thread:
+  %sequence_address = tlsaddr $sequence
+  %old = load i32 %sequence_address
+  %scaled = mul i32 %old, 10
+  %next = add i32 %scaled, %digit
+  store i32 %next, %sequence_address
+  ret
+@on_detach:
+  %destination = load ptr $detach_flags
+  %active = ne ptr %destination, null
+  br %active, @set_flag, @done
+@set_flag:
+  %flags = load i32 %destination
+  %updated = or i32 %flags, %flag
+  store i32 %updated, %destination
+  jmp @done
+@done:
+  ret
+}
+
+export fn i32 $dll_start(ptr %module, i32 %reason, ptr %reserved) {
+@entry:
+  call $record_notification(i32 3, i32 4, i32 %reason)
+  ret 1
+}
+
+export fn i32 $dll_state() dllexport {
+@entry:
+  %address = tlsaddr $sequence
+  %state = load i32 %address
+  ret %state
+}
+
+export fn $dll_watch_detach(ptr %address) dllexport {
+@entry:
+  store ptr %address, $detach_flags
+  ret
+}

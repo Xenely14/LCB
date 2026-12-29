@@ -1,0 +1,23 @@
+# Target: x86_32-linux
+# Output:
+data i96 $positive = 1208925819614629174706176
+data i96 $negative = -1208925819614629174706176
+
+export fn i32 $main() {
+@entry:
+  %positive = load volatile i96 $positive
+  %negative = load volatile i96 $negative
+  %unsigned_q = udiv i96 %positive, 7
+  %signed_q = sdiv i96 %negative, 7
+  %unsigned_r = urem i96 %positive, 7
+  %signed_r = srem i96 %negative, 7
+  %a = eq i96 %unsigned_q, 172703688516375596386596
+  %b = eq i96 %signed_q, -172703688516375596386596
+  %c = eq i96 %unsigned_r, 4
+  %d = eq i96 %signed_r, -4
+  %quotients = and i1 %a, %b
+  %remainders = and i1 %c, %d
+  %ok = and i1 %quotients, %remainders
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

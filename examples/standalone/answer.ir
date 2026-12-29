@@ -1,0 +1,5 @@
+export fn i32 $main() {
+@entry:
+    %answer = mul i32 6, 7
+    ret %answer
+}

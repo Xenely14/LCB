@@ -1,0 +1,137 @@
+# RV64 LP64D-specific composite classification corners that struct_abi.ir
+# (aarch64-specific) and features.ir's :Pair/:Mixed/:Triple/:Big (8 bytes,
+# always-indirect 24 bytes, or always-indirect 200 bytes) do not reach: a
+# 16-byte non-HFA-like int+int pair (never floating-point eligible, even
+# though it is exactly two leaves, unlike AAPCS64's own flat rule, which
+# does not care about field types at all), a float+int pair in both field
+# orders (one register from each class, confirming the order does not
+# matter), an argument split between the last free integer register and
+# the stack within one structure (never possible on AAPCS64, where a stack
+# argument area is all-or-nothing per argument), and the hidden pointer for
+# an indirect return consuming a0 itself rather than a separate register
+# (so the first real parameter of such a function lands in a1).
+# Also exercised, and passing, on x86-64 (its own classifier reaches the
+# same answers by a different route) and under qemu-riscv64.
+# Output:
+#   twoi 300
+#   floatint 11
+#   intfloat 7
+#   stacksplit 58
+#   indirect 18
+
+type :TwoI = struct { i64, i64 }
+type :FloatInt = struct { f32, i32 }
+type :IntFloat = struct { i32, f32 }
+type :Triple3 = struct { i64, i64, i64 }
+
+extern fn i32 $printf(ptr, ...)
+
+fn i64 $sum_twoi(:TwoI %p) {
+@entry:
+  %a = load i64 %p
+  %field = fieldptr :TwoI %p, 1
+  %b = load i64 %field
+  %sum = add i64 %a, %b
+  ret %sum
+}
+
+fn f32 $combine_floatint(:FloatInt %v) {
+@entry:
+  %f = load f32 %v
+  %field = fieldptr :FloatInt %v, 1
+  %i = load i32 %field
+  %fi = sitofp i32 %i to f32
+  %sum = fadd f32 %f, %fi
+  ret %sum
+}
+
+fn f32 $combine_intfloat(:IntFloat %v) {
+@entry:
+  %i = load i32 %v
+  %field = fieldptr :IntFloat %v, 1
+  %f = load f32 %field
+  %fi = sitofp i32 %i to f32
+  %sum = fadd f32 %fi, %f
+  ret %sum
+}
+
+# Seven plain i64 parameters already leave only one integer argument
+# register (a7) free, so the :TwoI that follows must split: its first
+# 8 bytes in a7, its second 8 bytes on the stack.
+fn i64 $sum7_then_twoi(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, :TwoI %p) {
+@entry:
+  %s1 = add i64 %a, %b
+  %s2 = add i64 %s1, %c
+  %s3 = add i64 %s2, %d
+  %s4 = add i64 %s3, %e
+  %s5 = add i64 %s4, %f
+  %s6 = add i64 %s5, %g
+  %pa = load i64 %p
+  %pfield = fieldptr :TwoI %p, 1
+  %pb = load i64 %pfield
+  %psum = add i64 %pa, %pb
+  %total = add i64 %s6, %psum
+  ret %total
+}
+
+# The hidden pointer for this indirect (>16-byte) return travels in a0, so
+# %x, the first real parameter, must arrive in a1, not a0.
+fn :Triple3 $make_triple3_with_arg(i64 %x) {
+@entry:
+  %result = alloca :Triple3
+  store i64 %x, %result
+  %x1 = add i64 %x, 1
+  %field1 = fieldptr :Triple3 %result, 1
+  store i64 %x1, %field1
+  %x2 = add i64 %x, 2
+  %field2 = fieldptr :Triple3 %result, 2
+  store i64 %x2, %field2
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %twoi = alloca :TwoI
+  store i64 100, %twoi
+  %twoifield = fieldptr :TwoI %twoi, 1
+  store i64 200, %twoifield
+  %twoisum = call i64 $sum_twoi(:TwoI %twoi)
+  call i32 $printf(ptr c"twoi %lld\n", ..., i64 %twoisum)
+
+  %fi = alloca :FloatInt
+  store f32 1.0, %fi
+  %fifield = fieldptr :FloatInt %fi, 1
+  store i32 10, %fifield
+  %ficombined = call f32 $combine_floatint(:FloatInt %fi)
+  %ficombinedd = fpext f32 %ficombined to f64
+  %ficombinedi = fptosi f64 %ficombinedd to i32
+  call i32 $printf(ptr c"floatint %d\n", ..., i32 %ficombinedi)
+
+  %ifl = alloca :IntFloat
+  store i32 5, %ifl
+  %iflfield = fieldptr :IntFloat %ifl, 1
+  store f32 2.0, %iflfield
+  %iflcombined = call f32 $combine_intfloat(:IntFloat %ifl)
+  %iflcombinedd = fpext f32 %iflcombined to f64
+  %iflcombinedi = fptosi f64 %iflcombinedd to i32
+  call i32 $printf(ptr c"intfloat %d\n", ..., i32 %iflcombinedi)
+
+  %splitpair = alloca :TwoI
+  store i64 10, %splitpair
+  %splitfield = fieldptr :TwoI %splitpair, 1
+  store i64 20, %splitfield
+  %splittotal = call i64 $sum7_then_twoi(i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, :TwoI %splitpair)
+  call i32 $printf(ptr c"stacksplit %lld\n", ..., i64 %splittotal)
+
+  %triple = call :Triple3 $make_triple3_with_arg(i64 5)
+  %t0 = load i64 %triple
+  %tfield1 = fieldptr :Triple3 %triple, 1
+  %t1 = load i64 %tfield1
+  %tfield2 = fieldptr :Triple3 %triple, 2
+  %t2 = load i64 %tfield2
+  %tsum1 = add i64 %t0, %t1
+  %tsum = add i64 %tsum1, %t2
+  call i32 $printf(ptr c"indirect %lld\n", ..., i64 %tsum)
+
+  ret 0
+}

@@ -1,0 +1,31 @@
+# Target: x86_32-linux
+# Output:
+
+# The GOT thunk uses EAX after fastcall receives the closure environment there.
+data i32 $weight = 3
+
+fn cc(fastcall) i32 $capture(env %context, i32 %first, i32 %second, i32 %last) noinline {
+@entry:
+  %weight = load volatile i32 $weight
+  %base = load i32 %context
+  %weighted = mul i32 %second, %weight
+  %left = add i32 %base, %first
+  %right = add i32 %weighted, %last
+  %value = add i32 %left, %right
+  ret %value
+}
+
+fn i32 $apply(ptr %code, ptr %context) noinline {
+@entry:
+  %value = call cc(fastcall) i32 env %context %code(i32 7, i32 11, i32 13)
+  ret %value
+}
+
+export fn i32 $main() {
+@entry:
+  %context = alloca i32
+  store i32 17, %context
+  %value = call i32 $apply(ptr $capture, ptr %context)
+  %status = sub i32 70, %value
+  ret %status
+}

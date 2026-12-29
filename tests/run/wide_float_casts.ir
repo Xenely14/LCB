@@ -1,0 +1,54 @@
+# Target: x86_64-linux x86_64-windows x86_64-macos x86_32-linux x86_32-windows aarch64-linux riscv64-linux
+# Output:
+
+data i128 $halfway = 0x10000010000000000000000000
+data i128 $above = 0x10000010000000000000000001
+data i128 $above_double = 0x10000000000000800000000001
+data i128 $maximum = 0xffffffffffffffffffffffffffffffff
+data i65 $negative = 0x10000000000000001
+data i32 $fraction = 0xc0700000
+
+export fn i32 $main() {
+@entry:
+  %tie = load volatile i128 $halfway
+  %sticky = load volatile i128 $above
+  %double_sticky = load volatile i128 $above_double
+  %max = load volatile i128 $maximum
+  %negative = load volatile i65 $negative
+  %tie_single = uitofp i128 %tie to f32
+  %sticky_single = uitofp i128 %sticky to f32
+  %sticky_double = uitofp i128 %double_sticky to f64
+  %infinity = uitofp i128 %max to f32
+  %negative_double = sitofp i65 %negative to f64
+  %tie_bits = bitcast f32 %tie_single to i32
+  %sticky_bits = bitcast f32 %sticky_single to i32
+  %double_bits = bitcast f64 %sticky_double to i64
+  %infinity_bits = bitcast f32 %infinity to i32
+  %negative_bits = bitcast f64 %negative_double to i64
+  %tie_ok = eq i32 %tie_bits, 0x71800000
+  %sticky_ok = eq i32 %sticky_bits, 0x71800001
+  %double_ok = eq i64 %double_bits, 0x4630000000000001
+  %infinity_ok = eq i32 %infinity_bits, 0x7f800000
+  %negative_ok = eq i64 %negative_bits, 0xc3f0000000000000
+  %single_ok = and i1 %tie_ok, %sticky_ok
+  %rounded_ok = and i1 %single_ok, %double_ok
+  %extremes_ok = and i1 %infinity_ok, %negative_ok
+  %int_to_float_ok = and i1 %rounded_ok, %extremes_ok
+  br %int_to_float_ok, @reverse, @failed
+@reverse:
+  %fraction_bits = load volatile i32 $fraction
+  %frac = bitcast i32 %fraction_bits to f32
+  %truncated = fptosi f32 %frac to i97
+  %signed_back = fptosi f64 %negative_double to i65
+  %unsigned_back = fptoui f64 %sticky_double to i127
+  %trunc_ok = eq i97 %truncated, -3
+  %signed_ok = eq i65 %signed_back, 0x10000000000000000
+  %unsigned_ok = eq i127 %unsigned_back, 0x10000000000001000000000000
+  %back_ok = and i1 %signed_ok, %unsigned_ok
+  %ok = and i1 %trunc_ok, %back_ok
+  br %ok, @done, @failed
+@done:
+  ret 0
+@failed:
+  ret 1
+}

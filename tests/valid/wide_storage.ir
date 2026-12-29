@@ -1,0 +1,10 @@
+# The width is valid in IR. Scalar code generation returns a diagnostic.
+data i321 $large = zero
+
+export fn i32 $main() {
+@entry:
+  %value = load volatile i321 $large
+  %matches = eq i321 %value, 0
+  %status = select i32 %matches, 0, 1
+  ret %status
+}

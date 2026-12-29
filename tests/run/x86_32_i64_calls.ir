@@ -1,0 +1,56 @@
+# Target: x86_32-linux
+# Output:
+type :Record = struct { i8, i64, f64, ptr }
+data :Record $record = { 7, 4294967321, 4.5, null }
+
+fn i64 $combine(i64 %left, i32 %middle, i64 %right) noinline {
+@entry:
+  %wide = zext i32 %middle to i64
+  %sum = add i64 %left, %wide
+  %result = xor i64 %sum, %right
+  ret %result
+}
+
+fn cc(stdcall) i64 $via_stdcall(i64 %first, i32 %second) noinline {
+@entry:
+  %result = call i64 $combine(i64 %first, i32 %second, i64 0)
+  ret %result
+}
+
+fn cc(fastcall) i64 $via_fastcall(i32 %first, i32 %second, i64 %third) noinline {
+@entry:
+  %middle = add i32 %first, %second
+  %result = call i64 $combine(i64 %third, i32 %middle, i64 0)
+  ret %result
+}
+
+fn cc(thiscall) i64 $via_thiscall(ptr %object, i64 %addend) noinline {
+@entry:
+  %member = fieldptr :Record %object, 1
+  %value = load volatile i64 %member
+  %result = add i64 %value, %addend
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %cdecl = call i64 $combine(i64 4294967296, i32 1, i64 8589934592)
+  %stdcall = call cc(stdcall) i64 $via_stdcall(i64 8589934593, i32 2)
+  %fastcall = call cc(fastcall) i64 $via_fastcall(i32 3, i32 5, i64 17179869184)
+  %thiscall = call cc(thiscall) i64 $via_thiscall(ptr $record, i64 4294967280)
+  %cdecl_good = eq i64 %cdecl, 12884901889
+  %stdcall_good = eq i64 %stdcall, 8589934595
+  %fastcall_good = eq i64 %fastcall, 17179869192
+  %thiscall_good = eq i64 %thiscall, 8589934601
+  %size_good = eq isize sizeof :Record, 24
+  %integer_offset_good = eq isize offsetof :Record 1, 4
+  %float_offset_good = eq isize offsetof :Record 2, 12
+  %first = and i1 %cdecl_good, %stdcall_good
+  %second = and i1 %fastcall_good, %thiscall_good
+  %third = and i1 %integer_offset_good, %float_offset_good
+  %calls_good = and i1 %first, %second
+  %layout_good = and i1 %third, %size_good
+  %all_good = and i1 %calls_good, %layout_good
+  %status = select i32 %all_good, 0, 1
+  ret %status
+}

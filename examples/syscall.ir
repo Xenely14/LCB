@@ -1,0 +1,16 @@
+# Inline asm. x86_64-linux only.
+# Target: x86_64-linux
+# Output:
+#   hi
+export fn i32 $main() {
+@entry:
+  %n = asm i64 "syscall" [
+      out(rax),
+      in(rax) i64 1,                # number of the write system call
+      in(rdi) i64 1,                # stdout
+      in(rsi) ptr c"hi\n",
+      in(rdx) isize 3,
+      clobber(rcx, r11, memory)
+  ]
+  ret 0
+}

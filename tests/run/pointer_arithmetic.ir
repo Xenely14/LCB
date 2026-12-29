@@ -1,0 +1,50 @@
+# Address arithmetic over globals, an array of structs and a union on the stack.
+# Output:
+type :Record = struct { i8, ptr, i32 }
+type :Payload = union { i32, i16 }
+
+data [4 x i32] $numbers = [3, 5, 7, 11]
+
+export fn i32 $probe(isize %index, isize %bytes) noinline {
+@entry:
+  %records = alloca :Record, 3
+  %record = elemptr :Record %records, %index
+  %field = fieldptr :Record %record, 2
+  store volatile i32 27, %field
+  %first_record = elemptr :Record %record, -1
+  %first_field = fieldptr :Record %first_record, 2
+  store volatile i32 31, %first_field
+  %stride = mul isize %index, sizeof :Record
+  %displacement = add isize %stride, offsetof :Record 2
+  %expected_field = ptradd %records, %displacement
+  %record_value = load volatile i32 %expected_field
+  %first_address = ptradd %records, offsetof :Record 2
+  %first_value = load volatile i32 %first_address
+
+  %payload = alloca :Payload
+  %member = fieldptr :Payload %payload, 0
+  store volatile i32 41, %member
+  %union_value = load volatile i32 %payload
+
+  %last = elemptr i32 $numbers, 3
+  %previous = ptradd %last, %bytes
+  %second = elemptr i32 %last, -2
+  %last_value = load volatile i32 %last
+  %previous_value = load volatile i32 %previous
+  %second_value = load volatile i32 %second
+
+  %records_sum = add i32 %record_value, %first_value
+  %globals_sum = add i32 %last_value, %previous_value
+  %globals_total = add i32 %globals_sum, %second_value
+  %sub_total = add i32 %records_sum, %union_value
+  %total = add i32 %sub_total, %globals_total
+  ret %total
+}
+
+export fn i32 $main() {
+@entry:
+  %result = call i32 $probe(isize 1, isize -4)
+  %correct = eq i32 %result, 122
+  %status = select i32 %correct, 0, 1
+  ret %status
+}

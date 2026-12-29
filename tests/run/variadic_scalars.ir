@@ -1,0 +1,59 @@
+# Mixed scalar variadic arguments and forwarding a va_list to C.
+# Output:
+#   17,23
+extern fn i32 $vsnprintf(ptr, isize, ptr, valist)
+extern fn i32 $puts(ptr)
+data i32 $payload = 13
+
+fn i64 $fold(i32 %base, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %integer = vaarg i32 %list
+  %wide = vaarg i64 %list
+  %floating = vaarg f64 %list
+  %pointer = vaarg ptr %list
+  %from_float = fptoui f64 %floating to i32
+  %from_pointer = load volatile i32 %pointer
+  %first = add i32 %base, %integer
+  %second = add i32 %from_float, %from_pointer
+  %subtotal = add i32 %first, %second
+  %extended = zext i32 %subtotal to i64
+  %result = add i64 %extended, %wide
+  ret %result
+}
+
+fn i32 $format_values(ptr %buffer, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %written = call i32 $vsnprintf(ptr %buffer, isize 32, ptr c"%d,%d", valist %list)
+  ret %written
+}
+
+fn i64 $after_named_stack(i32 %named0, i32 %named1, i32 %named2, i32 %named3, i32 %named4,
+                         i32 %named5, i32 %named6, i32 %named7, i32 %named8, i32 %named9,
+                         ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %value = vaarg i64 %list
+  ret %value
+}
+
+export fn i32 $main() {
+@entry:
+  %buffer = alloca i8, 32
+  %sum = call i64 $fold(i32 11, ..., i32 3, i64 4294967303, f64 5.25, ptr $payload)
+  %after_named = call i64 $after_named_stack(i32 0, i32 1, i32 2, i32 3, i32 4,
+                    i32 5, i32 6, i32 7, i32 8, i32 9, ..., i64 4294967303)
+  %written = call i32 $format_values(ptr %buffer, ..., i32 17, i32 23)
+  call i32 $puts(ptr %buffer)
+  %sum_ok = eq i64 %sum, 4294967335
+  %stack_ok = eq i64 %after_named, 4294967303
+  %format_ok = eq i32 %written, 5
+  %values_ok = and i1 %sum_ok, %stack_ok
+  %ok = and i1 %values_ok, %format_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

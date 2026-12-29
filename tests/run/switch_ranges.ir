@@ -1,0 +1,44 @@
+# Output:
+# Range subtraction can skip the final mask only on non-wrapping ranges.
+fn i32 $classify(i9 %key) noinline {
+@entry:
+    switch i9 %key, @other [ -3..3: @wrap, 8..31: @positive, -20..-5: @negative, 256: @single ]
+@wrap:
+    ret 1
+@positive:
+    ret 2
+@negative:
+    ret 4
+@single:
+    ret 8
+@other:
+    ret 16
+}
+
+export fn i32 $main() {
+@entry:
+    # Only the second case matches, despite the identical low word.
+    switch i128 18446744073709551616, @fail [
+        0: @fail, 18446744073709551615..18446744073709551617: @check ]
+@fail:
+    ret 1
+@check:
+    %a = call i32 $classify(i9 3)
+    %b = call i32 $classify(i9 -2)
+    %c = call i32 $classify(i9 31)
+    %d = call i32 $classify(i9 -6)
+    %e = call i32 $classify(i9 256)
+    %f = call i32 $classify(i9 -4)
+    %ca = xor i32 %a, 1
+    %cb = xor i32 %b, 1
+    %cc = xor i32 %c, 2
+    %cd = xor i32 %d, 4
+    %ce = xor i32 %e, 8
+    %cf = xor i32 %f, 16
+    %ends = or i32 %ca, %cb
+    %ranges = or i32 %cc, %cd
+    %rest = or i32 %ce, %cf
+    %both = or i32 %ends, %ranges
+    %status = or i32 %both, %rest
+    ret %status
+}

@@ -1,0 +1,40 @@
+# Closure and TLS.
+# Output:
+#   15
+#   25
+#   calls: 2
+extern fn i32 $printf(ptr, ...)
+
+data tls i32 $calls = 0
+
+# Adds the number from the environment to x and counts the calls.
+fn i32 $add_n(env %ctx, i32 %x) {
+@entry:
+  %p = tlsaddr $calls
+  %c = load i32 %p
+  %c = add i32 %c, 1
+  store i32 %c, %p
+  %n = load i32 %ctx
+  %r = add i32 %x, %n
+  ret %r
+}
+
+fn i32 $apply(ptr %code, ptr %ctx, i32 %x) {
+@entry:
+  %r = call i32 env %ctx %code(i32 %x)
+  ret %r
+}
+
+export fn i32 $main() {
+@entry:
+  %ctx = alloca i32
+  store i32 10, %ctx
+  %a = call i32 $apply(ptr $add_n, ptr %ctx, i32 5)
+  call i32 $printf(ptr c"%d\n", ..., i32 %a)
+  %b = call i32 $apply(ptr $add_n, ptr %ctx, i32 15)
+  call i32 $printf(ptr c"%d\n", ..., i32 %b)
+  %p = tlsaddr $calls
+  %n = load i32 %p
+  call i32 $printf(ptr c"calls: %d\n", ..., i32 %n)
+  ret 0
+}

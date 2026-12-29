@@ -1,0 +1,23 @@
+# Output:
+data i128 $left = 18446744073709551739
+data i128 $right = 79228162514264337593543950459
+
+fn i32 $check(i32 %flag, ptr %expected) noinline {
+@entry:
+  %left = load volatile i128 $left
+  %right = load volatile i128 $right
+  %pick_left = trunc i32 %flag to i1
+  %value = select i128 %pick_left, %left, %right
+  %expected_value = load volatile i128 %expected
+  %ok = eq i128 %value, %expected_value
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+export fn i32 $main() {
+@entry:
+  %left = call i32 $check(i32 3, ptr $left)
+  %right = call i32 $check(i32 2, ptr $right)
+  %status = or i32 %left, %right
+  ret %status
+}

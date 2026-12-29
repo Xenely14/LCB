@@ -1,0 +1,23 @@
+# Target: x86_32-linux
+# Output:
+data i96 $negative = -5
+
+export fn i32 $main() {
+@entry:
+  %left = load volatile i96 $negative
+  %signed_high = smulh i96 %left, 7
+  %unsigned_high = umulh i96 %left, 7
+  %signed_overflow = smulof i96 %left, 7
+  %unsigned_overflow = umulof i96 %left, 7
+  %low = mul i96 %left, 7
+  %signed_ok = eq i96 %signed_high, -1
+  %unsigned_ok = eq i96 %unsigned_high, 6
+  %low_ok = eq i96 %low, -35
+  %signed_fits = eq i1 %signed_overflow, 0
+  %high_ok = and i1 %signed_ok, %unsigned_ok
+  %flags_ok = and i1 %signed_fits, %unsigned_overflow
+  %halves_ok = and i1 %high_ok, %low_ok
+  %ok = and i1 %halves_ok, %flags_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

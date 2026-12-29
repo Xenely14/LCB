@@ -1,0 +1,75 @@
+# Sieve of Eratosthenes, repeated many times, for speed comparison with C.
+extern fn i64 $clock()
+extern fn i32 $printf(ptr, ...)
+
+data [2000000 x i8] $sieve = zero
+
+fn i64 $run_sieve() {
+@entry:
+  memset $sieve, 0, 2000000
+  %i = copy isize 2
+  jmp @outer
+@outer:
+  %i_sq = mul isize %i, %i
+  %outer_done = uge isize %i_sq, 2000000
+  br %outer_done, @count_init, @check_prime
+@check_prime:
+  %pi = ptradd $sieve, %i
+  %vi = load i8 %pi
+  %is_prime = eq i8 %vi, 0
+  br %is_prime, @mark_init, @outer_next
+@mark_init:
+  %j = copy isize %i_sq
+  jmp @mark_loop
+@mark_loop:
+  %mark_done = uge isize %j, 2000000
+  br %mark_done, @outer_next, @mark_one
+@mark_one:
+  %pj = ptradd $sieve, %j
+  store i8 1, %pj
+  %j = add isize %j, %i
+  jmp @mark_loop
+@outer_next:
+  %i = add isize %i, 1
+  jmp @outer
+@count_init:
+  %k = copy isize 2
+  %count = copy i64 0
+  jmp @count_loop
+@count_loop:
+  %count_done = uge isize %k, 2000000
+  br %count_done, @finish, @count_check
+@count_check:
+  %pk = ptradd $sieve, %k
+  %vk = load i8 %pk
+  %k_prime = eq i8 %vk, 0
+  br %k_prime, @count_inc, @count_next
+@count_inc:
+  %count = add i64 %count, 1
+  jmp @count_next
+@count_next:
+  %k = add isize %k, 1
+  jmp @count_loop
+@finish:
+  ret %count
+}
+
+export fn $main() {
+@entry:
+  %start = call i64 $clock()
+  %iteration = copy i32 0
+  %last_count = copy i64 0
+  jmp @loop
+@loop:
+  %loop_done = sge i32 %iteration, 50
+  br %loop_done, @done, @body
+@body:
+  %last_count = call i64 $run_sieve()
+  %iteration = add i32 %iteration, 1
+  jmp @loop
+@done:
+  %end = call i64 $clock()
+  %delta = sub i64 %end, %start
+  call i32 $printf(ptr c"primes %lld clocks %lld\n", ..., i64 %last_count, i64 %delta)
+  ret
+}

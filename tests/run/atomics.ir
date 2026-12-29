@@ -1,0 +1,44 @@
+# Output:
+
+data i32 $bytes = 0x44330011
+data i16 $halfword = 0
+data ptr $published = null
+
+fn i1 $narrow(i8 %byte, i16 %half) noinline {
+@entry:
+  %address = ptradd $bytes, 1
+  %byte_wrapped = add i8 %byte, 1
+  %half_wrapped = add i16 %half, 1
+  %miss = cmpxchg i8 %address, 1, 99, acquire
+  %byte_before = cmpxchg i8 %address, %byte_wrapped, 37, seqcst
+  %half_before = cmpxchg i16 $halfword, %half_wrapped, 4660, seqcst
+  %byte_written = atomic xor i8 %address, 0x80, acqrel
+  %half_written = atomic load i16 $halfword, seqcst
+  %adjacent = load i32 $bytes
+  %miss_ok = eq i8 %miss, 0
+  %byte_before_ok = eq i8 %byte_before, 0
+  %half_before_ok = eq i16 %half_before, 0
+  %byte_written_ok = eq i8 %byte_written, 37
+  %half_written_ok = eq i16 %half_written, 4660
+  %adjacent_ok = eq i32 %adjacent, 0x4433a511
+  %first = and i1 %miss_ok, %byte_before_ok
+  %second = and i1 %half_before_ok, %byte_written_ok
+  %third = and i1 %half_written_ok, %adjacent_ok
+  %operations_ok = and i1 %first, %second
+  %ok = and i1 %operations_ok, %third
+  ret %ok
+}
+
+export fn i32 $main() {
+@entry:
+  %narrow_ok = call i1 $narrow(i8 255, i16 65535)
+  atomic store ptr $bytes, $published, seqcst
+  %old = atomic xchg ptr $published, $halfword, acqrel
+  %current = atomic load ptr $published, seqcst
+  %old_ok = eq ptr %old, $bytes
+  %current_ok = eq ptr %current, $halfword
+  %pointer_ok = and i1 %old_ok, %current_ok
+  %ok = and i1 %narrow_ok, %pointer_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

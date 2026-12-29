@@ -1,0 +1,21 @@
+extern data ptr $external_pointer
+extern data i32 $zero_slot
+extern fn i32 $from_c(i32)
+
+export data i32 $from_ir = 13
+
+export fn i32 $main() {
+@entry:
+  %pointer = load ptr $external_pointer
+  %item = load i32 %pointer
+  %bad_value = ne i32 %item, 7
+  %zero = load i32 $zero_slot
+  %bad_zero = ne i32 %zero, 0
+  store i32 10, $zero_slot
+  %result = call i32 $from_c(i32 20)
+  %bad_result = ne i32 %result, 50
+  %bad_data = or i1 %bad_value, %bad_zero
+  %failed = or i1 %bad_data, %bad_result
+  %status = zext i1 %failed to i32
+  ret %status
+}

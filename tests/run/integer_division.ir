@@ -1,0 +1,67 @@
+# Signed and unsigned quotient and remainder, with both operands live after division.
+# Output:
+fn i32 $whole(i32 %number, i32 %divisor) noinline {
+@entry:
+  %quotient = sdiv i32 %number, %divisor
+  %remainder = srem i32 %number, %divisor
+  %unsigned_quotient = udiv i32 %number, %divisor
+  %unsigned_remainder = urem i32 %number, %divisor
+  %signed_sum = add i32 %quotient, %remainder
+  %unsigned_sum = add i32 %unsigned_quotient, %unsigned_remainder
+  %sum = add i32 %signed_sum, %unsigned_sum
+  %both = add i32 %number, %divisor
+  %result = add i32 %sum, %both
+  ret %result
+}
+
+fn i32 $small(i7 %number, i7 %divisor) noinline {
+@entry:
+  %quotient = sdiv i7 %number, %divisor
+  %remainder = srem i7 %number, %divisor
+  %unsigned_quotient = udiv i7 %number, %divisor
+  %unsigned_remainder = urem i7 %number, %divisor
+  %signed_left = sext i7 %quotient to i32
+  %signed_right = sext i7 %remainder to i32
+  %unsigned_left = zext i7 %unsigned_quotient to i32
+  %unsigned_right = zext i7 %unsigned_remainder to i32
+  %signed_sum = add i32 %signed_left, %signed_right
+  %unsigned_sum = add i32 %unsigned_left, %unsigned_right
+  %result = add i32 %signed_sum, %unsigned_sum
+  ret %result
+}
+
+# The first assignment changes a dividend, then a divisor. The final
+# pair can share a division even though its second result replaces an input.
+fn i1 $reassigned(i32 %number, i32 %divisor) noinline {
+@entry:
+  %number = sdiv i32 %number, %divisor
+  %after = srem i32 %number, %divisor
+  %mixed = udiv i32 %number, %divisor
+  %divisor = srem i32 %number, %divisor
+  %after_divisor = sdiv i32 %number, %divisor
+  %remainder = srem i32 %number, 3
+  %number = sdiv i32 %number, 3
+  %first = eq i32 %after, -2
+  %second = eq i32 %mixed, 477218587
+  %third = eq i32 %after_divisor, 5
+  %fourth = eq i32 %remainder, -2
+  %fifth = eq i32 %number, -3
+  %both = and i1 %first, %second
+  %triple = and i1 %both, %third
+  %last = and i1 %fourth, %fifth
+  %ok = and i1 %triple, %last
+  ret %ok
+}
+
+export fn i32 $main() {
+@entry:
+  %whole = call i32 $whole(i32 -100, i32 9)
+  %small = call i32 $small(i7 -25, i7 -7)
+  %whole_correct = eq i32 %whole, 477218477
+  %small_correct = eq i32 %small, 102
+  %correct = and i1 %whole_correct, %small_correct
+  %changed = call i1 $reassigned(i32 -100, i32 9)
+  %all = and i1 %correct, %changed
+  %status = select i32 %all, 0, 1
+  ret %status
+}

@@ -1,0 +1,39 @@
+# Output:
+# Jump chains end before their heads in source order. Two cases share one edge.
+fn i32 $choose(i32 %index) noinline {
+@entry:
+  switch i32 %index, @left [ 0: @right, 1: @right, 2: @middle ]
+@join:
+  %answer = phi i32 [@dead: 0], [@last: %a], [@middle: %b], [@end: %c]
+  ret %answer
+@last:
+  %a = add i32 %index, 10
+  jmp @join
+@end:
+  %c = add i32 %index, 20
+  jmp @join
+@dead:
+  jmp @join
+@left:
+  jmp @last
+@right:
+  jmp @next
+@next:
+  jmp @end
+@middle:
+  %b = add i32 %index, 30
+  jmp @join
+}
+
+export fn i32 $main() {
+@entry:
+  %a = call i32 $choose(i32 -1)
+  %b = call i32 $choose(i32 0)
+  %c = call i32 $choose(i32 1)
+  %d = call i32 $choose(i32 2)
+  %first = add i32 %a, %b
+  %second = add i32 %c, %d
+  %total = add i32 %first, %second
+  %status = sub i32 %total, 82
+  ret %status
+}

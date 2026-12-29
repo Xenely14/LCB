@@ -1,0 +1,60 @@
+# Constant copies use exact-width stores. Dynamic copies and moves obey the
+# same stack ABI as ordinary calls, including overlapping moves.
+# Output:
+data [8 x i8] $source = [1, 2, 3, 4, 5, 6, 7, 8]
+data [8 x i8] $small = [0, 0, 0, 0, 0, 0, 0, 99]
+
+fn $fill_and_copy(ptr %destination, ptr %source, isize %length, i8 %value) noinline {
+@entry:
+  memset %source, %value, %length
+  memcpy %destination, %source, %length
+  ret
+}
+
+fn $move(ptr %destination, ptr %source, isize %length) noinline {
+@entry:
+  memmove %destination, %source, %length
+  ret
+}
+
+export fn i32 $main() {
+@entry:
+  %source_buffer = alloca i8, 96 align 16
+  %destination_buffer = alloca i8, 96 align 16
+  %overlap = alloca i8, 12
+  memcpy $small, $source, 7
+  %small_last = ptradd $small, 6
+  %small_guard = ptradd $small, 7
+  %small_value = load volatile i8 %small_last
+  %guard_value = load volatile i8 %small_guard
+  %small_good = eq i8 %small_value, 7
+  %guard_good = eq i8 %guard_value, 99
+
+  %large_guard = ptradd %destination_buffer, 80
+  store volatile i8 31, %large_guard
+  call $fill_and_copy(ptr %destination_buffer, ptr %source_buffer, isize 80, i8 213)
+  %large_last = ptradd %destination_buffer, 79
+  %end = load volatile i8 %large_last
+  %large_guard_value = load volatile i8 %large_guard
+  %large_good = eq i8 %end, 213
+  %large_guard_good = eq i8 %large_guard_value, 31
+
+  memcpy %overlap, $source, 8
+  %offset = ptradd %overlap, 2
+  call $move(ptr %offset, ptr %overlap, isize 6)
+  %right_side = ptradd %overlap, 7
+  %right_value = load volatile i8 %right_side
+  %right_good = eq i8 %right_value, 6
+  call $move(ptr %overlap, ptr %offset, isize 6)
+  %left_side = ptradd %overlap, 5
+  %left_value = load volatile i8 %left_side
+  %left_good = eq i8 %left_value, 6
+
+  %first = and i1 %small_good, %guard_good
+  %second = and i1 %large_good, %large_guard_good
+  %moves_good = and i1 %right_good, %left_good
+  %copies_good = and i1 %first, %second
+  %success = and i1 %copies_good, %moves_good
+  %status = select i32 %success, 0, 1
+  ret %status
+}

@@ -1,0 +1,34 @@
+export data tls i32 $ir_tls_initialized = 43 align 16
+data tls i32 $iterations = zero
+extern data tls i32 $host_tls
+
+export fn ptr $ir_tls_address() {
+@entry:
+  %address = tlsaddr $ir_tls_initialized
+  ret %address
+}
+
+export fn ptr $host_tls_address() {
+@entry:
+  %address = tlsaddr $host_tls
+  ret %address
+}
+
+export fn i32 $ir_tls_step(i32 %increment, i32 %mask) noinline {
+@entry:
+  %ir_value = tlsaddr $ir_tls_initialized
+  %counter = tlsaddr $iterations
+  %c_value = tlsaddr $host_tls
+  %old = load i32 %ir_value
+  %count = load i32 %counter
+  %external = load i32 %c_value
+  %total = add i32 %old, %increment
+  %step = add i32 %count, 1
+  %updated = xor i32 %external, %mask
+  store i32 %total, %ir_value
+  store i32 %step, %counter
+  store i32 %updated, %c_value
+  %sum = add i32 %total, %step
+  %result = xor i32 %sum, %updated
+  ret %result
+}

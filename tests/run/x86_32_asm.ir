@@ -1,0 +1,33 @@
+# Target: x86_32-linux
+# Output:
+
+fn i8 $six_registers(i32 %a, i32 %b, i32 %c, i32 %d, i8 %byte) noinline {
+@entry:
+  %value = asm i8 "cmp {0}, 11\n\tjne 1f\n\tcmp {1}, 13\n\tjne 1f\n\tcmp {2}, 17\n\tjne 1f\n\tcmp {3}, 19\n\tjne 1f\n\tmov {out}, {4}\n\tjmp 2f\n1:\n\tmov {out}, 0\n2:" [
+    out(reg), in(reg) i32 %a, in(reg) i32 %b, in(reg) i32 %c, in(reg) i32 %d, in(reg) i8 %byte, clobber(cc)
+  ]
+  ret %value
+}
+
+fn i32 $write(ptr %destination, i32 %value, i16 %word) noinline {
+@entry:
+  asm "mov DWORD PTR [{0}], {1}\n\txor edi, edi" [in(eax) ptr %destination, in(esi) i32 %value,
+                                                 clobber(edi, cc, memory)]
+  %result = asm i32 "movzx {out}, {0}" [out(edi), in(esi) i16 %word]
+  %stored = load i32 %destination
+  %sum = add i32 %result, %stored
+  ret %sum
+}
+
+export fn i32 $main() {
+@entry:
+  %slot = alloca i32
+  store i32 0, %slot
+  %byte = call i8 $six_registers(i32 11, i32 13, i32 17, i32 19, i8 29)
+  %word = call i32 $write(ptr %slot, i32 47, i16 60001)
+  %byte_ok = eq i8 %byte, 29
+  %word_ok = eq i32 %word, 60048
+  %ok = and i1 %byte_ok, %word_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

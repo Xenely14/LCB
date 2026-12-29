@@ -1,0 +1,33 @@
+# Output:
+# Fully zero-initialized aggregates need no bytes. Preserve the sign of
+# rounded negative zero, padding above wide integers, and address fixups.
+type :Entry = struct { f32, ptr, [4 x i8], i32 }
+data :Entry $empty = {1.0e-50, null, "\0\0\0\0", offsetof :Entry 0}
+data f32 $tiny = -1.0e-50
+data f64 $minus = -0.0
+data i129 $wide = -1
+const :Entry $item = {1.0, $wide, "\0\0\0\0", 0}
+
+export fn i32 $main() {
+@entry:
+    %address = fieldptr :Entry $empty, 1
+    %pointer = load volatile ptr %address
+    %null = eq ptr %pointer, null
+    %zero = load volatile i32 $empty
+    %clear = eq i32 %zero, 0
+    %low = load volatile i32 $tiny
+    %single = eq i32 %low, 2147483648
+    %high = load volatile i64 $minus
+    %double = eq i64 %high, 9223372036854775808
+    %field = fieldptr :Entry $item, 1
+    %start = load volatile ptr %field
+    %last = ptradd %start, 16
+    %word = load volatile i64 %last
+    %tail = eq i64 %word, 1
+    %zeros = and i1 %null, %clear
+    %signs = and i1 %single, %double
+    %values = and i1 %zeros, %signs
+    %ok = and i1 %values, %tail
+    %code = select i32 %ok, 0, 1
+    ret %code
+}

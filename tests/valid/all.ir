@@ -1,0 +1,237 @@
+# The whole IR syntax in one file. It must pass verification.
+type :Point = struct { i32, i32 }
+type :Header = packed struct { i8, i32 }
+type :Vec = struct align 16 { [4 x f32] }
+type :Value = union { i64, f64, ptr }
+type :Handle = opaque { size 40, align 8 }
+type :Nested = struct {
+    :Point,
+    [2 x :Header],
+    :str,
+}
+
+extern fn i32 $printf(ptr, ...)
+extern fn i32 $vprintf(ptr, valist)
+extern fn $exit(i32) noreturn
+extern fn cc(win64) i32 $win(ptr)
+extern import fn $from_dll()
+extern fn i8 sext $narrow(i8 sext, i16 zext)
+extern fn :Point $make()
+extern fn $draw(:Point)
+extern fn i32 $"?weird@@name"(i32)
+extern data ptr $stderr
+extern data tls i32 $other_tls
+extern import data i32 $dll_variable
+
+data i32 $counter = 0
+export data [3 x i32] $primes = [2, 3, -5]
+data :Point $origin = { 10, 20 }
+const [7 x i8] $hello = "hel\"\n\x01\0"
+data [2 x ptr] $handlers = [$exit, $from_dll]
+data [4096 x i8] $page = zero align 4096
+data tls i64 $hits = 0
+data :Value $v = { 1: 2.5 }
+data :str $greeting = s"hi"
+data [2 x ptr] $pointers = [c"a\tb", $primes + 8]
+data [6 x f64] $floats = [1.5, 1e+100, -0.0, inf, -inf, nan]
+data [2 x f32] $hex_floats = [0x1.8p1, 0.1]
+const [10 x i8] $escaped = "ab\x00cd\\\"efg"
+data [3 x i128] $word_boundary = [18446744073709551615, 18446744073709551616, -18446744073709551617]
+data i128 $big = 0xffffffffffffffffffffffffffffffff
+data i128 $small = -170141183460469231731687303715884105728
+data i100 $sized = sizeof :Nested
+const ptr $none = null section ".rodata.extra" align 16 dllexport
+data i1 $flag = true
+
+fn cc(fast) i32 $hidden(i32 %a) inline {
+@entry:
+    ret %a
+}
+
+export fn i32 $arithmetic(i32 %a, i32 %b, f64 %x, f64 %y) noinline align 32 {
+@entry:
+    %r = add i32 %a, %b
+    %r = sub i32 %r, 1
+    %r = mul i32 %r, %b
+    %r = sdiv i32 %r, 3
+    %r = udiv i32 %r, 3
+    %r = srem i32 %r, 7
+    %r = urem i32 %r, 7
+    %r = smulh i32 %r, %a
+    %r = umulh i32 %r, %a
+    %o1 = saddof i32 %a, %b
+    %o2 = uaddof i32 %a, %b
+    %o3 = ssubof i32 %a, %b
+    %o4 = usubof i32 %a, %b
+    %o5 = smulof i32 %a, %b
+    %o6 = umulof i32 %a, %b
+    %r = and i32 %r, 0xff
+    %r = or i32 %r, 0b1010
+    %r = xor i32 %r, -1
+    %r = shl i32 %r, 2
+    %r = lshr i32 %r, 1
+    %r = ashr i32 %r, 1
+    %f = fadd f64 %x, %y
+    %f = fsub f64 %f, 1.0
+    %f = fmul f64 %f, inf
+    %f = fdiv f64 %f, nan
+    %f = fneg f64 %f
+    %z = ctz i32 %a
+    %z = clz i32 %a
+    %z = popcount i32 %a
+    %z = bswap i32 %a
+    %c1 = eq i32 %a, %b
+    %c1 = ne i32 %a, %b
+    %c1 = slt i32 %a, %b
+    %c1 = sle i32 %a, %b
+    %c1 = sgt i32 %a, %b
+    %c1 = sge i32 %a, %b
+    %c1 = ult i32 %a, %b
+    %c1 = ule i32 %a, %b
+    %c1 = ugt i32 %a, %b
+    %c1 = uge ptr $counter, null
+    %c2 = feq f64 %x, %y
+    %c2 = fne f64 %x, %y
+    %c2 = flt f64 %x, %y
+    %c2 = fle f64 %x, %y
+    %c2 = fgt f64 %x, %y
+    %c2 = fge f64 %x, %y
+    %c2 = ford f64 %x, %y
+    %c2 = funo f64 %x, %y
+    %k = copy i32 5
+    %k = select i32 %c1, %a, %k
+    %w = zext i32 %k to i64
+    %w = sext i32 %k to i64
+    %n = trunc i64 %w to i7
+    %single = fptrunc f64 %x to f32
+    %double = fpext f32 %single to f64
+    %i = fptosi f64 %x to i32
+    %i = fptoui f64 %x to i32
+    %g = sitofp i32 %i to f64
+    %g = uitofp i32 %i to f64
+    %addr = ptrtoint ptr $counter to isize
+    %wide = zext isize %addr to i64
+    %back = inttoptr isize %addr to ptr
+    %bits = bitcast f64 %x to i64
+    %flt = bitcast i32 %a to f32
+    %huge = copy i65535 -1
+    %huge = add i65535 %huge, sizeof i65535
+    %al = copy i32 alignof :Vec
+    %off = copy i32 offsetof :Nested 1
+    ret %r
+}
+
+export fn i32 $memory(ptr %src, isize %n) {
+@entry:
+    %p = alloca i32
+    %a = alloca :Point, %n align 16
+    %h = alloca :Handle
+    %av = alloca [8 x i8], 4
+    %v = load i32 %p
+    store i32 %v, %p
+    %v = load volatile i32 %p
+    store volatile i32 %v, %p
+    %v = load i32 %p align 1
+    store i32 %v, %p align 1
+    memcpy %a, %src, sizeof :Point
+    memmove %a, %src, %n
+    memset %a, 0, %n
+    %f = fieldptr :Point %a, 1
+    %e = elemptr :Point %a, %n
+    %q = ptradd %a, -4
+    %t = tlsaddr $hits
+    %t = tlsaddr $other_tls
+    %m = atomic load i32 %p, acquire
+    atomic store i32 %m, %p, release
+    %old = atomic add i32 %p, %v, seqcst
+    %old = atomic sub i32 %p, %v, relaxed
+    %old = atomic and i32 %p, %v, acquire
+    %old = atomic or i32 %p, %v, release
+    atomic xor i32 %p, %v, acqrel
+    %xp = atomic xchg ptr %p, null, seqcst
+    %old = cmpxchg i32 %p, %old, %v, seqcst
+    fence seqcst
+    ret %v
+}
+
+export fn $calls(ptr %fp, ptr %ctx, i32 %x, ptr %fmt) {
+@entry:
+    %r = call i32 $arithmetic(i32 %x, i32 %x, f64 1.0, f64 2.0)
+    %r = call cc(fast) i32 $hidden(i32 %r)
+    %r = call i32 %fp(i32 %x)
+    %r = call i32 env %ctx %fp(i32 %x)
+    call env %ctx $calls(ptr %fp, ptr %ctx, i32 %x, ptr %fmt)
+    call i32 $printf(ptr %fmt, ..., i32 %x, f64 1.0, ptr %fmt)
+    call i32 $printf(ptr %fmt, ...)
+    %p = call :Point $make()
+    call $draw(:Point %p)
+    call $draw(:Point $origin)
+    %n = call i8 sext $narrow(i8 sext 1, i16 zext %small)
+    %w = call cc(win64) i32 $win(ptr %fp)
+    %w = call i32 $"?weird@@name"(i32 1)
+    call $from_dll()
+    %small = copy i16 7
+    ret
+}
+
+export fn $variadic(ptr %fmt, ...) {
+@entry:
+    %ap = alloca :va_list
+    vastart %ap
+    %x = vaarg i32 %ap
+    %y = vaarg f64 %ap
+    call i32 $vprintf(ptr %fmt, valist %ap)
+    ret
+}
+
+export fn i64 $assembly(ptr %buf, isize %len) {
+@entry:
+    %n = asm i64 "syscall" [
+        out(rax),
+        in(rax) i64 1, in(rdi) i64 1, in(rsi) ptr %buf, in(reg) isize %len,
+        clobber(rcx, r11, memory)
+    ]
+    asm "cli" []
+    asm "mov eax, {0} {{literal}}" [in(reg) i32 5]
+    %m = asm i64 "mov {out}, {0}" [out(reg), in(reg) i64 %n]
+    ret %m
+}
+
+fn i32 $env_function(env %ctx, i32 %x) {
+@entry:
+    %v = load i32 %ctx
+    %v = add i32 %v, %x
+    ret %v
+}
+
+fn :Point $control(i32 %x, i1 %c, ptr %out) {
+@entry:
+    br %c, @loop, @done
+@loop:
+    %i = phi i32 [@entry: 0], [@loop: %next]
+    %next = add i32 %i, 1
+    %more = slt i32 %next, %x
+    br %more, @loop, @after
+@after:
+    switch i32 %x, @done [
+        -5..-1: @negative,
+        0: @done,
+        1: @done,
+        10..19: @negative,
+        0x7fffffff..0x80000000: @negative,
+    ]
+@negative:
+    jmp @done
+@done:
+    ret $origin
+}
+
+fn $stop() noreturn {
+@entry:
+    br true, @a, @b
+@a:
+    trap
+@b:
+    call $exit(i32 1)
+    unreachable
+}

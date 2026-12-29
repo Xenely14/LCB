@@ -1,0 +1,9 @@
+# A tiny library module: bundled into a .a by tests/archive_test.c, not
+# linked directly, and never run as a program of its own (no main, so the
+# ordinary tests/run.c / examples machinery skips it: neither a "# Output:"
+# header nor a "# Skip:" one, since it is only ever read by archive_test.c).
+export fn i32 $lib_square(i32 %x) {
+@entry:
+  %r = mul i32 %x, %x
+  ret %r
+}

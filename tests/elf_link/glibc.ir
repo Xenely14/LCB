@@ -1,0 +1,34 @@
+extern fn ptr $malloc(isize)
+extern fn $free(ptr)
+extern fn ptr $memcpy(ptr, ptr, isize)
+extern fn i32 $memcmp(ptr, ptr, isize)
+extern fn i32 $printf(ptr, ...)
+
+data ptr $copy_function = $memcpy
+data tls i32 $status = 43
+
+export fn i32 $main() {
+@entry:
+  %buffer = call ptr $malloc(isize 32)
+  %available = ne ptr %buffer, null
+  br %available, @copy, @fail
+@copy:
+  call ptr $memcpy(ptr %buffer, ptr c"glibc", isize 6)
+  %second = ptradd %buffer, 16
+  %callback = load ptr $copy_function
+  call ptr %callback(ptr %second, ptr %buffer, isize 6)
+  %difference = call i32 $memcmp(ptr %second, ptr c"glibc", isize 6)
+  %equal = eq i32 %difference, 0
+  br %equal, @report, @cleanup
+@report:
+  %tls_address = tlsaddr $status
+  %value = load i32 %tls_address
+  call i32 $printf(ptr c"%s %d\n", ..., ptr %second, i32 %value)
+  call $free(ptr %buffer)
+  ret 0
+@cleanup:
+  call $free(ptr %buffer)
+  jmp @fail
+@fail:
+  ret 1
+}

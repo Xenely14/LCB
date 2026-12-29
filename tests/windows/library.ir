@@ -1,0 +1,9 @@
+# A DLL for client.ir.
+data i32 $shared_value = 7 dllexport
+data ptr $shared_address = $shared_value dllexport
+data ptr $answer_address = $answer dllexport
+
+export fn i32 $answer() dllexport {
+@entry:
+  ret 42
+}

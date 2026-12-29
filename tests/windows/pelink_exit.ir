@@ -1,0 +1,11 @@
+# A CRT-less program for the PE linker's first acceptance test (see
+# src/link/pelink.h/.c): its only external reference is a Win32 API called
+# through "extern import", resolved against a real kernel32.lib. Calls
+# ExitProcess(42) directly -- no CRT, no C runtime startup at all.
+extern import fn $ExitProcess(i32)
+
+export fn i32 $start() {
+@entry:
+  call $ExitProcess(i32 42)
+  ret 0
+}

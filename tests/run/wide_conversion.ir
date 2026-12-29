@@ -1,0 +1,57 @@
+# Output:
+
+data i65 $sign_bit = 18446744073709551631
+data i128 $wide_value = 1329227995786124798723421689455052089
+data i321 $storage = zero
+
+export fn i32 $main() {
+@entry:
+  %source = load volatile i65 $sign_bit
+  %middle = sext i65 %source to i96
+  %signed = sext i96 %middle to i128
+  %unsigned = zext i65 %source to i128
+  %signed_ok = eq i128 %signed, -18446744073709551601
+  %unsigned_ok = eq i128 %unsigned, 18446744073709551631
+
+  %large = load volatile i128 $wide_value
+  %truncated = trunc i128 %large to i96
+  %reextended = zext i96 %truncated to i128
+  %low = trunc i96 %truncated to i32
+  %truncation_ok = eq i128 %reextended, 1208925819614629174707513
+  %low_ok = eq i32 %low, 1337
+  %wide_layout = zext i96 sizeof i32 to i128
+  %layout = trunc i128 %wide_layout to i16
+  %layout_ok = eq i16 %layout, 4
+
+  %pointer_bits = ptrtoint ptr $wide_value to isize
+  %sized_bits = trunc isize %pointer_bits to i64
+  %expected_sized_bits = zext isize %pointer_bits to i64
+  %sized_ok = eq i64 %sized_bits, %expected_sized_bits
+  %wide_bits = ptrtoint ptr $wide_value to i128
+  %low_bits = trunc i128 %wide_bits to isize
+  %high_bits = lshr i128 %wide_bits, 64
+  %pointer_low_ok = eq isize %pointer_bits, %low_bits
+  %pointer_high_ok = eq i128 %high_bits, 0
+  %with_high_bits = or i128 %wide_bits, 18446744073709551616
+  %pointer = inttoptr i128 %with_high_bits to ptr
+  %pointer_ok = eq ptr %pointer, $wide_value
+
+  %objects = alloca i321, 2
+  %next = elemptr i321 %objects, 1
+  store volatile i32 119, %next
+  memcpy $storage, %next, sizeof i32
+  %copied = load volatile i32 $storage
+  %storage_ok = eq i32 %copied, 119
+
+  %extensions_ok = and i1 %signed_ok, %unsigned_ok
+  %truncations_ok = and i1 %truncation_ok, %low_ok
+  %integer_results_ok = and i1 %extensions_ok, %truncations_ok
+  %pointer_bits_ok = and i1 %pointer_low_ok, %pointer_high_ok
+  %pointers_ok = and i1 %pointer_bits_ok, %pointer_ok
+  %results_ok = and i1 %integer_results_ok, %pointers_ok
+  %size_ok = and i1 %layout_ok, %sized_ok
+  %casts_ok = and i1 %size_ok, %storage_ok
+  %ok = and i1 %results_ok, %casts_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

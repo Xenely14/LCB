@@ -1,0 +1,44 @@
+export data i32 $named_word = 42 section ".words extra"
+export const ptr $named_pointer = $named_word section ".pointers"
+export const i32 $named_constant = 1 section ".values"
+
+data tls i32 $ordinary_tls = 13
+data tls i32 $named_tls = 31 align 64 section ".thread_word"
+data tls i32 $named_zero = zero align 128 section ".thread_zero"
+data tls i32 $ordinary_zero = zero align 256
+
+fn i32 $small() noinline section ".hot" {
+@entry:
+  ret 11
+}
+
+fn i32 $delta() noinline section ".cold" {
+@entry:
+  ret 32
+}
+
+export fn i32 $named_entry() align 64 section ".hot" {
+@entry:
+  %small = call i32 $small()
+  %delta = call i32 $delta()
+  %value = add i32 %small, %delta
+  ret %value
+}
+
+export fn i32 $advance_named_tls() {
+@entry:
+  %ordinary = tlsaddr $ordinary_tls
+  %named = tlsaddr $named_tls
+  %empty = tlsaddr $named_zero
+  %default = tlsaddr $ordinary_zero
+  %first = load i32 %ordinary
+  %second = load i32 %named
+  %third = load i32 %empty
+  %fourth = load i32 %default
+  %begin = add i32 %first, %second
+  %end = add i32 %third, %fourth
+  %total = add i32 %begin, %end
+  %next = add i32 %third, 1
+  store i32 %next, %empty
+  ret %total
+}

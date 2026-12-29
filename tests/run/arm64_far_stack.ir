@@ -1,0 +1,41 @@
+# Target: aarch64-linux
+# Output:
+
+fn i32 $read_slot(ptr %address) noinline {
+@entry:
+  %value = load volatile i32 %address
+  ret %value
+}
+
+export fn i32 $main() {
+@entry:
+  %space = alloca i32, 256
+  store volatile i32 2, %space
+  %first = load volatile i32 %space
+  %second = load volatile i32 %space
+  %third = load volatile i32 %space
+  %fourth = load volatile i32 %space
+  %fifth = load volatile i32 %space
+  %sixth = load volatile i32 %space
+  %seventh = load volatile i32 %space
+  %eighth = load volatile i32 %space
+  %ninth = load volatile i32 %space
+  %tenth = load volatile i32 %space
+  %eleventh = load volatile i32 %space
+  %twelfth = load volatile i32 %space
+  %last = call i32 $read_slot(ptr %space)
+  %sum1 = add i32 %first, %second
+  %sum2 = add i32 %sum1, %third
+  %sum3 = add i32 %sum2, %fourth
+  %sum4 = add i32 %sum3, %fifth
+  %sum5 = add i32 %sum4, %sixth
+  %sum6 = add i32 %sum5, %seventh
+  %sum7 = add i32 %sum6, %eighth
+  %sum8 = add i32 %sum7, %ninth
+  %sum9 = add i32 %sum8, %tenth
+  %sum10 = add i32 %sum9, %eleventh
+  %sum11 = add i32 %sum10, %twelfth
+  %sum = add i32 %sum11, %last
+  %status = sub i32 %sum, 26
+  ret %status
+}

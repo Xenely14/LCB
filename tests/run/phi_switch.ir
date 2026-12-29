@@ -1,0 +1,30 @@
+# Output:
+# A switch can have many case values leading to a single phi input.
+fn i32 $pick(i32 %x) noinline {
+@start:
+  %negative = slt i32 %x, 0
+  br %negative, @left, @dispatch
+@dispatch:
+  switch i32 %x, @right [ 0: @left, 1: @right, 2: @left, 3: @right, 4: @left, 6: @left ]
+@left:
+  %offset = phi i32 [@dispatch: 2], [@start: 1]
+  %step = phi i32 [@start: 10], [@dispatch: 20]
+  %result = add i32 %offset, %step
+  ret %result
+@right:
+  %other = phi i32 [@dispatch: 33]
+  ret %other
+}
+
+export fn i32 $main() {
+@entry:
+  %first = call i32 $pick(i32 -1)
+  %second = call i32 $pick(i32 2)
+  %third = call i32 $pick(i32 3)
+  %last = call i32 $pick(i32 100)
+  %pair = add i32 %first, %second
+  %half = add i32 %third, %last
+  %total = add i32 %half, %pair
+  %status = sub i32 %total, 99
+  ret %status
+}

@@ -1,0 +1,68 @@
+# Target: riscv64-linux
+# Output:
+# An aligned pair in registers, beyond the last register, and after stack padding.
+type :Pair = struct align 16 { i64, i64 }
+
+fn i64 $combine(valist %list) noinline {
+@entry:
+  %pair = vaarg :Pair %list
+  %tail = vaarg i64 %list
+  %first = load i64 %pair
+  %second_ptr = fieldptr :Pair %pair, 1
+  %second = load i64 %second_ptr
+  %address = ptrtoint ptr %pair to i64
+  %misalignment = and i64 %address, 15
+  %shifted = shl i64 %second, 1
+  %parts = xor i64 %first, %shifted
+  %subtotal = add i64 %parts, %tail
+  %result = sub i64 %subtotal, %misalignment
+  ret %result
+}
+
+fn i64 $register_pair(i64 %tag, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %stack_alignment = asm i64 "andi {out}, sp, 15" [out(reg)]
+  %value = call i64 $combine(valist %list)
+  %result = sub i64 %value, %stack_alignment
+  ret %result
+}
+
+fn i64 $last_register(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %result = call i64 $combine(valist %list)
+  ret %result
+}
+
+fn i64 $stack_pair(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %leading = vaarg i64 %list
+  %value = call i64 $combine(valist %list)
+  %result = add i64 %value, %leading
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %pair = alloca :Pair
+  %second = fieldptr :Pair %pair, 1
+  store i64 123, %pair
+  store i64 456, %second
+  %registers = call i64 $register_pair(i64 1, ..., :Pair %pair, i64 777)
+  %exhausted = call i64 $last_register(i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7,
+                                       ..., :Pair %pair, i64 777)
+  %stack = call i64 $stack_pair(i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8,
+                               ..., i64 91, :Pair %pair, i64 777)
+  %registers_ok = eq i64 %registers, 1780
+  %exhausted_ok = eq i64 %exhausted, 1780
+  %stack_ok = eq i64 %stack, 1871
+  %first_two = and i1 %registers_ok, %exhausted_ok
+  %ok = and i1 %first_two, %stack_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

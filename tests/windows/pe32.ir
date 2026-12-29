@@ -1,0 +1,57 @@
+extern import fn cc(stdcall) $ExitProcess(i32)
+extern import fn i32 $plugin_call(i32)
+extern import data i32 $plugin_data
+
+data isize $dynamic_size = 196608
+
+fn i32 $fixed_frame() noinline {
+@entry:
+  %buffer = alloca i8, 98304
+  %last = elemptr i8 %buffer, 98303
+  store volatile i8 21, %buffer
+  store volatile i8 21, %last
+  %a = load volatile i8 %buffer
+  %b = load volatile i8 %last
+  %sum = add i8 %a, %b
+  %result = zext i8 %sum to i32
+  ret %result
+}
+
+fn i32 $dynamic_frame(isize %size) noinline {
+@entry:
+  %buffer = alloca i8, %size align 8192
+  %offset = sub isize %size, 1
+  %last = elemptr i8 %buffer, %offset
+  store volatile i8 15, %buffer
+  store volatile i8 27, %last
+  %a = load volatile i8 %buffer
+  %b = load volatile i8 %last
+  %sum = add i8 %a, %b
+  %value = zext i8 %sum to i32
+  %address = ptrtoint ptr %buffer to i32
+  %misaligned = and i32 %address, 8191
+  %result = add i32 %value, %misaligned
+  ret %result
+}
+
+export fn $start() {
+@entry:
+  %data = load i32 $plugin_data
+  %slot = alloca i32 align 64
+  store volatile i32 %data, %slot
+  %saved = load volatile i32 %slot
+  %value = call i32 $plugin_call(i32 %saved)
+  %address = ptrtoint ptr %slot to i32
+  %misaligned = and i32 %address, 63
+  %correct = eq i32 %value, 42
+  %fixed = call i32 $fixed_frame()
+  %size = load volatile isize $dynamic_size
+  %dynamic = call i32 $dynamic_frame(isize %size)
+  %fixed_ok = eq i32 %fixed, 42
+  %dynamic_ok = eq i32 %dynamic, 42
+  %frames_ok = and i1 %fixed_ok, %dynamic_ok
+  %all_ok = and i1 %correct, %frames_ok
+  %result = select i32 %all_ok, %misaligned, 1
+  call cc(stdcall) $ExitProcess(i32 %result)
+  ret
+}

@@ -1,0 +1,29 @@
+export fn i32 $increment(ptr %counter) {
+@entry:
+  %old = atomic add i32 %counter, 1, relaxed
+  ret %old
+}
+
+export fn i8 $compare_byte(ptr %counter, i8 %expected, i8 %desired) {
+@entry:
+  %old = cmpxchg i8 %counter, %expected, %desired, acqrel
+  ret %old
+}
+
+export fn i32 $compare_word(ptr %counter, i32 %expected, i32 %desired) {
+@entry:
+  %old = cmpxchg i32 %counter, %expected, %desired, acqrel
+  ret %old
+}
+
+export fn i64 $increment_wide(ptr %counter) {
+@entry:
+  %old = atomic add i64 %counter, 1, acqrel
+  ret %old
+}
+
+export fn i64 $read_wide(ptr %counter) {
+@entry:
+  %value = atomic load i64 %counter, seqcst
+  ret %value
+}

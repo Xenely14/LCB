@@ -1,0 +1,27 @@
+# Uses a function and a variable of the DLL built from library.ir.
+# Returns 0 if both work.
+extern import fn i32 $answer()
+extern import data i32 $shared_value
+extern import data ptr $shared_address
+extern import data ptr $answer_address
+
+export fn i32 $main() {
+@entry:
+  %direct = call i32 $answer()
+  %pointer = copy ptr $answer
+  %indirect = call i32 %pointer()
+  %value = load i32 $shared_value
+  %sum = add i32 %direct, %indirect
+  %sum = add i32 %sum, %value
+  %wrong = ne i32 %sum, 91
+  %data_address = load ptr $shared_address
+  %pointed_value = load i32 %data_address
+  %wrong_value = ne i32 %pointed_value, 7
+  %function_address = load ptr $answer_address
+  %pointed_answer = call i32 %function_address()
+  %wrong_answer = ne i32 %pointed_answer, 42
+  %wrong_pointer = or i1 %wrong_value, %wrong_answer
+  %failed = or i1 %wrong, %wrong_pointer
+  %status = zext i1 %failed to i32
+  ret %status
+}

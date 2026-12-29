@@ -1,0 +1,37 @@
+# Target: x86_64-linux x86_64-windows x86_64-macos x86_32-linux x86_32-windows aarch64-linux riscv64-linux
+# Output:
+
+data i65 $empty = 0
+data i97 $single = 0x10000000000000000
+data i80 $short_bytes = 0x0123456789abcdef3456
+data i128 $full_bytes = 0x00112233445566778899aabbccddeeff
+
+export fn i32 $main() {
+@entry:
+  %empty = load volatile i65 $empty
+  %single = load volatile i97 $single
+  %short = load volatile i80 $short_bytes
+  %full = load volatile i128 $full_bytes
+  %empty_leading = clz i65 %empty
+  %empty_trailing = ctz i65 %empty
+  %leading = clz i97 %single
+  %trailing = ctz i97 %single
+  %count = popcount i97 %single
+  %short_reverse = bswap i80 %short
+  %full_reverse = bswap i128 %full
+  %empty_leading_ok = eq i65 %empty_leading, 65
+  %empty_trailing_ok = eq i65 %empty_trailing, 65
+  %leading_ok = eq i97 %leading, 32
+  %trailing_ok = eq i97 %trailing, 64
+  %count_ok = eq i97 %count, 1
+  %short_ok = eq i80 %short_reverse, 0x5634efcdab8967452301
+  %full_ok = eq i128 %full_reverse, 0xffeeddccbbaa99887766554433221100
+  %empty_ok = and i1 %empty_leading_ok, %empty_trailing_ok
+  %zeros_ok = and i1 %leading_ok, %trailing_ok
+  %counts_ok = and i1 %empty_ok, %zeros_ok
+  %reverses_ok = and i1 %short_ok, %full_ok
+  %other_ok = and i1 %count_ok, %reverses_ok
+  %ok = and i1 %counts_ok, %other_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

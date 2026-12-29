@@ -1,0 +1,37 @@
+export data tls i32 $tls_initialized = 43
+data tls i32 $tls_zero = zero align 16
+extern data tls i32 $foreign_tls
+data i32 $local_value = 19
+extern data i32 $foreign_value
+data tls ptr $local_pointer = $local_value section ".tdata.ptr"
+data tls ptr $foreign_pointer = $foreign_value
+
+export fn ptr $initialized_address() {
+@entry:
+  %address = tlsaddr $tls_initialized
+  ret %address
+}
+
+export fn ptr $zero_address() {
+@entry:
+  %address = tlsaddr $tls_zero
+  ret %address
+}
+
+export fn ptr $foreign_address() {
+@entry:
+  %address = tlsaddr $foreign_tls
+  ret %address
+}
+
+export fn ptr $local_pointer_address() {
+@entry:
+  %address = tlsaddr $local_pointer
+  ret %address
+}
+
+export fn ptr $foreign_pointer_address() {
+@entry:
+  %address = tlsaddr $foreign_pointer
+  ret %address
+}

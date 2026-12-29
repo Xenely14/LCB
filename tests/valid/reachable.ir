@@ -1,0 +1,41 @@
+# Linking at -O1 should require only the callback saved in data.
+extern fn i32 $optional()
+
+fn i32 $orphan() noinline {
+@entry:
+  %value = call i32 $optional()
+  ret %value
+}
+
+fn i32 $cycle() {
+@entry:
+  %value = call i32 $orphan()
+  %again = call i32 $cycle()
+  ret %again
+}
+
+fn i32 $answer() {
+@entry:
+  ret 42
+}
+
+data ptr $callback = $answer
+
+fn i32 $invoke(ptr %unused) inline {
+@entry:
+  %target = load ptr $callback
+  %result = call i32 %target()
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %never = eq i32 1, 0
+  br %never, @dead, @live
+@dead:
+  %missing = call i32 $orphan()
+  ret %missing
+@live:
+  %answer = call i32 $invoke(ptr $orphan)
+  ret %answer
+}

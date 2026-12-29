@@ -1,0 +1,37 @@
+# Target: x86_32-linux
+# Output:
+
+fn i32 $narrow(i5 %max, i5 %one, i5 %all) noinline {
+@entry:
+  %signed_add = saddof i5 %max, %one
+  %unsigned_add = uaddof i5 %all, %one
+  %signed_sub = ssubof i5 %one, -16
+  %unsigned_sub = usubof i5 %one, %max
+  %add = and i1 %signed_add, %unsigned_add
+  %sub = and i1 %signed_sub, %unsigned_sub
+  %ok = and i1 %add, %sub
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+data i97 $max = 79228162514264337593543950335
+data i97 $min = -79228162514264337593543950336
+data i97 $all = 158456325028528675187087900671
+
+export fn i32 $main() {
+@entry:
+  %narrow = call i32 $narrow(i5 15, i5 1, i5 31)
+  %max = load volatile i97 $max
+  %min = load volatile i97 $min
+  %all = load volatile i97 $all
+  %signed_add = saddof i97 %max, 1
+  %signed_sub = ssubof i97 %min, 1
+  %unsigned_add = uaddof i97 %all, 1
+  %unsigned_sub = usubof i97 %max, %min
+  %signed_ok = and i1 %signed_add, %signed_sub
+  %unsigned_ok = and i1 %unsigned_add, %unsigned_sub
+  %ok = and i1 %signed_ok, %unsigned_ok
+  %wide = select i32 %ok, 0, 1
+  %status = or i32 %narrow, %wide
+  ret %status
+}

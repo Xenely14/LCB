@@ -1,0 +1,44 @@
+type :Mixed = struct { i64, f64 }
+
+extern data i64 $host_bias
+extern fn :Mixed $host_mix(:Mixed, i64)
+extern fn i64 $host_score(i32, ...)
+
+export data i64 $ir_counter = zero align 32
+const ptr $bias_address = $host_bias
+
+export fn :Mixed $ir_transform(:Mixed %value, i64 %extra) noinline {
+@entry:
+  %mixed = call :Mixed $host_mix(:Mixed %value, i64 %extra)
+  %count = load i64 %mixed
+  %real_address = fieldptr :Mixed %mixed, 1
+  %real = load f64 %real_address
+  %score = call i64 $host_score(i32 11, ..., i64 %count, f64 %real)
+  %bias_pointer = load volatile ptr $bias_address
+  %bias = load i64 %bias_pointer
+  %total = add i64 %score, %bias
+  store i64 %total, $ir_counter
+  ret %mixed
+}
+
+export fn i64 $ir_sum_args(i64 %seed, ...) noinline {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %first = vaarg i64 %list
+  %real = vaarg f64 %list
+  %second = vaarg i64 %list
+  %third = vaarg i64 %list
+  %fourth = vaarg i64 %list
+  %fifth = vaarg i64 %list
+  %sixth = vaarg i64 %list
+  %converted = fptosi f64 %real to i64
+  %a = add i64 %seed, %first
+  %b = add i64 %second, %third
+  %c = add i64 %fourth, %fifth
+  %d = add i64 %sixth, %converted
+  %left = add i64 %a, %b
+  %right = add i64 %c, %d
+  %result = add i64 %left, %right
+  ret %result
+}

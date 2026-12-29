@@ -1,0 +1,130 @@
+# Floating point: arithmetic, compares (including NaN), conversions, calls
+# (scalar f32/f64 arguments and returns, and a mix of int and float
+# arguments wide enough to spill both classes onto the stack), and select.
+# Output:
+#   basic 5.5 1.5 7 1.75 -3.5
+#   single 5
+#   roundtrip 9.5
+#   cmp 0 0 1 1 0 1
+#   nan 0 1 0 0 1
+#   select 2
+#   itofp -7 4e+09
+#   ftoi 3 3
+#   u64 1.8446744073709552e+19
+#   u64small 42 42
+#   bitcast 3.14159 4614256656552045848
+#   call 3.75
+#   scale 7.5
+#   manyf 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1
+#   mixed 1 1.1 2 2.2 3 3.3 4 4.4 5 5.5 6 6.6 7 7.7 8 8.8 9 9.9
+
+extern fn i32 $printf(ptr, ...)
+
+fn f64 $add2(f64 %a, f64 %b) {
+@entry:
+  %r = fadd f64 %a, %b
+  ret %r
+}
+
+fn f32 $scale(f32 %a, i32 %n) {
+@entry:
+  %nf = sitofp i32 %n to f32
+  %r = fmul f32 %a, %nf
+  ret %r
+}
+
+export fn i32 $main() {
+@entry:
+  %a = copy f64 3.5
+  %b = copy f64 2.0
+
+  %add = fadd f64 %a, %b
+  %sub = fsub f64 %a, %b
+  %mul = fmul f64 %a, %b
+  %div = fdiv f64 %a, %b
+  %neg = fneg f64 %a
+  call i32 $printf(ptr c"basic %g %g %g %g %g\n", ..., f64 %add, f64 %sub, f64 %mul, f64 %div, f64 %neg)
+
+  %s1 = copy f32 1.25
+  %s2 = copy f32 4.0
+  %smul = fmul f32 %s1, %s2
+  %sext = fpext f32 %smul to f64
+  call i32 $printf(ptr c"single %g\n", ..., f64 %sext)
+
+  %big = copy f64 9.5
+  %back = fptrunc f64 %big to f32
+  %backext = fpext f32 %back to f64
+  call i32 $printf(ptr c"roundtrip %g\n", ..., f64 %backext)
+
+  %lt = flt f64 %a, %b
+  %le = fle f64 %a, %b
+  %gt = fgt f64 %a, %b
+  %ge = fge f64 %a, %b
+  %eq = feq f64 %a, %b
+  %ne = fne f64 %a, %b
+  %lt32 = zext i1 %lt to i32
+  %le32 = zext i1 %le to i32
+  %gt32 = zext i1 %gt to i32
+  %ge32 = zext i1 %ge to i32
+  %eq32 = zext i1 %eq to i32
+  %ne32 = zext i1 %ne to i32
+  call i32 $printf(ptr c"cmp %d %d %d %d %d %d\n", ..., i32 %lt32, i32 %le32, i32 %gt32, i32 %ge32, i32 %eq32, i32 %ne32)
+
+  %zero = copy f64 0.0
+  %nan = fdiv f64 %zero, %zero
+  %nan_eq = feq f64 %nan, %nan
+  %nan_ne = fne f64 %nan, %nan
+  %nan_lt = flt f64 %nan, %a
+  %nan_ord = ford f64 %nan, %nan
+  %nan_uno = funo f64 %nan, %nan
+  %nan_eq32 = zext i1 %nan_eq to i32
+  %nan_ne32 = zext i1 %nan_ne to i32
+  %nan_lt32 = zext i1 %nan_lt to i32
+  %nan_ord32 = zext i1 %nan_ord to i32
+  %nan_uno32 = zext i1 %nan_uno to i32
+  call i32 $printf(ptr c"nan %d %d %d %d %d\n", ..., i32 %nan_eq32, i32 %nan_ne32, i32 %nan_lt32, i32 %nan_ord32, i32 %nan_uno32)
+
+  %select_cond = flt f64 %a, %b
+  %selected = select f64 %select_cond, %a, %b
+  call i32 $printf(ptr c"select %g\n", ..., f64 %selected)
+
+  %si = sitofp i32 -7 to f64
+  %ui = uitofp i32 4000000000 to f64
+  call i32 $printf(ptr c"itofp %g %g\n", ..., f64 %si, f64 %ui)
+
+  %fi_s = fptosi f64 %a to i32
+  %fi_u = fptoui f64 %a to i32
+  call i32 $printf(ptr c"ftoi %d %d\n", ..., i32 %fi_s, i32 %fi_u)
+
+  # the tricky u64->f64 edge case: a value at/above 2^63, where the sign bit
+  # would flip the result if this were done as a signed conversion instead
+  %all_ones = copy i64 -1
+  %huge = uitofp i64 %all_ones to f64
+  call i32 $printf(ptr c"u64 %.17g\n", ..., f64 %huge)
+
+  %small_u = copy i64 42
+  %small_huge = uitofp i64 %small_u to f64
+  %back_small = fptoui f64 %small_huge to i64
+  call i32 $printf(ptr c"u64small %g %llu\n", ..., f64 %small_huge, i64 %back_small)
+
+  %bc_i = copy i64 4614256656552045848
+  %bc_f = bitcast i64 %bc_i to f64
+  %bc_back = bitcast f64 %bc_f to i64
+  call i32 $printf(ptr c"bitcast %g %lld\n", ..., f64 %bc_f, i64 %bc_back)
+
+  %call_result = call f64 $add2(f64 1.5, f64 2.25)
+  call i32 $printf(ptr c"call %g\n", ..., f64 %call_result)
+
+  %scaled = call f32 $scale(f32 2.5, i32 3)
+  %scaled_ext = fpext f32 %scaled to f64
+  call i32 $printf(ptr c"scale %g\n", ..., f64 %scaled_ext)
+
+  # mixed int/float argument registers, more than 8 of each to force stack args
+  call i32 $printf(ptr c"manyf %g %g %g %g %g %g %g %g %g %g\n", ...,
+      f64 0.1, f64 0.2, f64 0.3, f64 0.4, f64 0.5, f64 0.6, f64 0.7, f64 0.8, f64 0.9, f64 1.0)
+  call i32 $printf(ptr c"mixed %d %g %d %g %d %g %d %g %d %g %d %g %d %g %d %g %d %g\n", ...,
+      i32 1, f64 1.1, i32 2, f64 2.2, i32 3, f64 3.3, i32 4, f64 4.4, i32 5, f64 5.5,
+      i32 6, f64 6.6, i32 7, f64 7.7, i32 8, f64 8.8, i32 9, f64 9.9)
+
+  ret 0
+}

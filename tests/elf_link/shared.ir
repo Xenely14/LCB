@@ -1,0 +1,49 @@
+data tls [32768 x i8] $private_bytes = zero align 64
+export data tls i32 $module_tls = 7
+extern data tls i32 $library_tls
+export data i32 $library_bias = 2
+# User bytes must remain distinct from the loader's dynamic table.
+export data i32 $table_value = 42 section ".dynamic"
+
+export fn i32 $library_hook(i32 %value) inline {
+@entry:
+  %result = add i32 %value, 1
+  ret %result
+}
+
+export fn i32 $shared_probe(i32 %expected) {
+@entry:
+  %array = tlsaddr $private_bytes
+  %byte = ptradd %array, 32767
+  %module = tlsaddr $module_tls
+  %foreign = tlsaddr $library_tls
+  %private_value = load i8 %byte
+  %module_value = load i32 %module
+  %foreign_value = load i32 %foreign
+  %bias = load i32 $library_bias
+  %called = call i32 $library_hook(i32 %expected)
+  %call_expected = add i32 %expected, 17
+  %module_expected = add i32 %expected, 7
+  %foreign_expected = add i32 %expected, 23
+  %expected_byte = trunc i32 %expected to i8
+  %private_ok = eq i8 %private_value, %expected_byte
+  %module_ok = eq i32 %module_value, %module_expected
+  %foreign_ok = eq i32 %foreign_value, %foreign_expected
+  %bias_ok = eq i32 %bias, 17
+  %call_ok = eq i32 %called, %call_expected
+  %local_ok = and i1 %private_ok, %module_ok
+  %bindings_ok = and i1 %bias_ok, %call_ok
+  %tls_ok = and i1 %local_ok, %foreign_ok
+  %table = load volatile i32 $table_value
+  %table_ok = eq i32 %table, 42
+  %data_ok = and i1 %table_ok, %tls_ok
+  %ok = and i1 %bindings_ok, %data_ok
+  %next_byte = add i8 %private_value, 1
+  %next_module = add i32 %module_value, 1
+  %next_foreign = add i32 %foreign_value, 1
+  store i8 %next_byte, %byte
+  store i32 %next_module, %module
+  store i32 %next_foreign, %foreign
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

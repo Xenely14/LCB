@@ -1,0 +1,19 @@
+# A quoted symbol may contain characters that cannot occur in a block label.
+fn i32 $"choose sign"(i32 %value) inline {
+@entry:
+  switch i32 %value, @other [ 0: @zero, 1: @one ]
+@zero:
+  ret 3
+@one:
+  ret 5
+@other:
+  ret %value
+}
+
+export fn i32 $compute(i32 %value, i32 %value.1) {
+@resume:
+  %part = call i32 $"choose sign"(i32 %value)
+  %other = call i32 $"choose sign"(i32 %value.1)
+  %sum = add i32 %part, %other
+  ret %sum
+}

@@ -1,0 +1,20 @@
+# Target: x86_32-linux x86_64-linux aarch64-linux riscv64-linux
+# Output:
+#   extern address ok
+extern data i32 $optind
+extern fn i32 $puts(ptr)
+
+export fn i32 $main() {
+@entry:
+  %index = load i32 $optind
+  %initial = eq i32 %index, 1
+  br %initial, @call, @fail
+@call:
+  %slot = alloca ptr
+  store volatile ptr $puts, %slot
+  %target = load volatile ptr %slot
+  call i32 %target(ptr c"extern address ok")
+  ret 0
+@fail:
+  ret 1
+}

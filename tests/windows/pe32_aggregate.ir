@@ -1,0 +1,68 @@
+type :Byte = struct { i8 }
+type :Double = struct { f64 }
+type :Packed = packed struct { i8, i16 }
+type :Triple = struct { i32, i32, i32 }
+type :Aligned = struct align 16 { i32 }
+
+extern fn :Byte $host_byte(:Byte)
+extern fn :Double $host_double(:Double)
+extern fn cc(fastcall) :Packed $host_packed(i32, :Packed, i32)
+extern fn cc(stdcall) :Triple $host_triple(i32, :Triple, i32)
+extern fn cc(fastcall) :Aligned $host_aligned(i32, :Aligned, i32)
+extern fn :Packed $host_variadic(i32, ...)
+
+export fn :Byte $ir_byte(:Byte %value) {
+@entry:
+  %result = call :Byte $host_byte(:Byte %value)
+  ret %result
+}
+
+export fn :Double $ir_double(:Double %value) {
+@entry:
+  %result = call :Double $host_double(:Double %value)
+  %incoming = ptrtoint ptr %value to i32
+  %returned = ptrtoint ptr %result to i32
+  %addresses = or i32 %incoming, %returned
+  %misalignment = and i32 %addresses, 7
+  %aligned = eq i32 %misalignment, 0
+  br %aligned, @done, @bad
+@bad:
+  store f64 0.0, %result
+  jmp @done
+@done:
+  ret %result
+}
+
+export fn cc(fastcall) :Packed $ir_packed(i32 %first, :Packed %value, i32 %last) {
+@entry:
+  %result = call cc(fastcall) :Packed $host_packed(i32 %last, :Packed %value, i32 %first)
+  ret %result
+}
+
+export fn cc(stdcall) :Triple $ir_triple(i32 %first, :Triple %value, i32 %last) {
+@entry:
+  %result = call cc(stdcall) :Triple $host_triple(i32 %last, :Triple %value, i32 %first)
+  ret %result
+}
+
+export fn cc(fastcall) :Aligned $ir_aligned(i32 %first, :Aligned %value, i32 %last) {
+@entry:
+  %result = call cc(fastcall) :Aligned $host_aligned(i32 %last, :Aligned %value, i32 %first)
+  ret %result
+}
+
+export fn cc(thiscall) :Packed $ir_method(ptr %context, :Packed %value, i32 %last, ptr %callback) {
+@entry:
+  %result = call cc(thiscall) :Packed %callback(ptr %context, :Packed %value, i32 %last)
+  ret %result
+}
+
+export fn :Packed $ir_variadic(i32 %first, ...) {
+@entry:
+  %list = alloca :va_list
+  vastart %list
+  %value = vaarg :Packed %list
+  %last = vaarg i32 %list
+  %result = call :Packed $host_variadic(i32 %last, ..., :Packed %value, i32 %first)
+  ret %result
+}

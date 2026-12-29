@@ -1,0 +1,33 @@
+# Target: x86_64-linux x86_32-linux aarch64-linux riscv64-linux x86_64-windows x86_32-windows
+# Output:
+#   code 43 1
+extern fn i32 $printf(ptr, ...)
+
+fn i32 $first() noinline section ".hot" {
+@entry:
+  ret 11
+}
+
+fn i32 $add(i32 %value) noinline section ".cold" {
+@entry:
+  %result = add i32 %value, 32
+  ret %result
+}
+
+fn i32 $aligned(i32 %value) noinline align 64 section ".hot" {
+@entry:
+  %result = call i32 $add(i32 %value)
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %first = call i32 $first()
+  %value = call i32 $aligned(i32 %first)
+  %address = ptrtoint ptr $aligned to isize
+  %offset = and isize %address, 63
+  %is_aligned = eq isize %offset, 0
+  %checked = zext i1 %is_aligned to i32
+  call i32 $printf(ptr c"code %d %d\n", ..., i32 %value, i32 %checked)
+  ret 0
+}

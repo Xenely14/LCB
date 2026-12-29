@@ -1,0 +1,26 @@
+data i32 $private_value = 19
+export data i32 $library_value = 7
+extern fn i32 $dependency_add(i32)
+
+data ptr $private_pointer = $private_value
+export data ptr $library_pointer = $library_value
+export data ptr $library_function = $library_result
+export data ptr $dependency_pointer = $dependency_add
+export data tls i32 $library_tls = 43 align 16
+
+export fn i32 $library_result(i32 %value) {
+@entry:
+  %address = load ptr $private_pointer
+  %private = load i32 %address
+  %exported = load i32 $library_value
+  %adjusted = call i32 $dependency_add(i32 %value)
+  %sum = add i32 %private, %exported
+  %result = add i32 %sum, %adjusted
+  ret %result
+}
+
+export fn ptr $library_tls_address() {
+@entry:
+  %address = tlsaddr $library_tls
+  ret %address
+}

@@ -1,0 +1,26 @@
+# Output:
+# Only the callee recurses. The wrapper can be inlined even when seen first.
+export fn i32 $main() {
+@entry:
+  %value = call i32 $wrapper(i32 5)
+  %status = sub i32 %value, 42
+  ret %status
+}
+
+fn i32 $wrapper(i32 %count) inline {
+@entry:
+  %answer = call i32 $countdown(i32 %count)
+  ret %answer
+}
+
+fn i32 $countdown(i32 %count) {
+@entry:
+  %done = eq i32 %count, 0
+  br %done, @base, @step
+@base:
+  ret 42
+@step:
+  %prev = sub i32 %count, 1
+  %result = call i32 $countdown(i32 %prev)
+  ret %result
+}

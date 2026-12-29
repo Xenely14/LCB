@@ -1,0 +1,41 @@
+# Folding a switch must drop a phi input from a still-reachable block.
+# A later loop must keep its back edge, even if its latch comes last.
+# Output:
+
+fn i32 $step(i32 %value) inline {
+@entry:
+  %bits = and i32 %value, 3
+  switch i32 %bits, @join [ 0: @inc, 1: @inc, 2: @double ]
+@join:
+  %result = phi i32 [@entry: 9], [@inc: %more], [@double: %twice]
+  ret %result
+@inc:
+  %more = add i32 %value, 1
+  jmp @join
+@double:
+  %twice = add i32 %value, %value
+  jmp @join
+}
+
+export fn i32 $main() {
+@entry:
+  %value = call i32 $step(i32 4)
+  %value = call i32 $step(i32 %value)
+  %value = call i32 $step(i32 %value)
+  %correct = eq i32 %value, 12
+  br %correct, @loop, @fail
+@loop:
+  %index = phi i32 [@entry: 0], [@latch: %next]
+  %total = phi i32 [@entry: %value], [@latch: %sum]
+  %more = slt i32 %index, 3
+  br %more, @latch, @end
+@end:
+  %status = sub i32 %total, 15
+  ret %status
+@fail:
+  ret 1
+@latch:
+  %sum = add i32 %total, %index
+  %next = add i32 %index, 1
+  jmp @loop
+}

@@ -1,0 +1,29 @@
+# Target: x86_32-linux
+# Output:
+data tls i32 $counter = 23 section ".tdata.count"
+data tls i32 $sum = zero
+
+fn i32 $accumulate(i32 %amount) noinline {
+@entry:
+  %counter = tlsaddr $counter
+  %sum = tlsaddr $sum
+  %old_counter = load i32 %counter
+  %old_sum = load i32 %sum
+  %new_counter = add i32 %old_counter, 1
+  %new_sum = add i32 %old_sum, %amount
+  store i32 %new_counter, %counter
+  store i32 %new_sum, %sum
+  %answer = add i32 %new_sum, %new_counter
+  ret %answer
+}
+
+export fn i32 $main() {
+@entry:
+  %first = call i32 $accumulate(i32 11)
+  %second = call i32 $accumulate(i32 13)
+  %first_ok = eq i32 %first, 35
+  %second_ok = eq i32 %second, 49
+  %ok = and i1 %first_ok, %second_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

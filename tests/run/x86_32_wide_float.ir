@@ -1,0 +1,56 @@
+# Target: x86_32-linux x86_32-windows x86_32-windows-gnu
+# Output:
+
+fn i32 $convert(i64 %wide, i47 %negative) noinline {
+@entry:
+  %as_single = uitofp i64 %wide to f32
+  %as_double = uitofp i64 %wide to f64
+  %from_single = fptoui f32 %as_single to i64
+  %from_double = fptoui f64 %as_double to i64
+  %as_signed_double = sitofp i47 %negative to f64
+  %signed_back = fptosi f64 %as_signed_double to i47
+  %single_ok = eq i64 %from_single, %wide
+  %double_ok = eq i64 %from_double, %wide
+  %signed_ok = eq i47 %signed_back, %negative
+  %unsigned_ok = and i1 %single_ok, %double_ok
+  %ok = and i1 %unsigned_ok, %signed_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+# At 2^63 the spacing is 2^40 in f32 and 2^11 in f64.
+fn i1 $rounded(i64 %input, i32 %single_bits, i64 %double_bits) noinline {
+@entry:
+  %single = uitofp i64 %input to f32
+  %double = uitofp i64 %input to f64
+  %low = bitcast f32 %single to i32
+  %high = bitcast f64 %double to i64
+  %single_ok = eq i32 %low, %single_bits
+  %double_ok = eq i64 %high, %double_bits
+  %ok = and i1 %single_ok, %double_ok
+  ret %ok
+}
+
+export fn i32 $main() {
+@entry:
+  %high = call i32 $convert(i64 0x8000000000000000, i47 -1099511627777)
+  %low = call i32 $convert(i64 7, i47 54321)
+  %round_trip = or i32 %low, %high
+  %tie = call i1 $rounded(i64 0x8000008000000000, i32 0x5f000000, i64 0x43e0000010000000)
+  %above = call i1 $rounded(i64 0x8000008000000001, i32 0x5f000001, i64 0x43e0000010000000)
+  %sticky = call i1 $rounded(i64 0x8000000000000401, i32 0x5f000000, i64 0x43e0000000000001)
+  %maximum = call i1 $rounded(i64 0xffffffffffffffff, i32 0x5f800000, i64 0x43f0000000000000)
+  %single_ok = and i1 %tie, %above
+  %double_ok = and i1 %sticky, %maximum
+  %rounded_ok = and i1 %single_ok, %double_ok
+  %truncated = fptoui f64 3.75 to i64
+  %fraction_ok = eq i64 %truncated, 3
+  # The same midpoint issue affects negative signed integers.
+  %negative = sitofp i64 -4611686293305294849 to f32
+  %signed_bits = bitcast f32 %negative to i32
+  %signed_ok = eq i32 %signed_bits, 0xde800001
+  %casts_ok = and i1 %signed_ok, %fraction_ok
+  %ok = and i1 %rounded_ok, %casts_ok
+  %result = select i32 %ok, %round_trip, 2
+  ret %result
+}

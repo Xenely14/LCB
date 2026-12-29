@@ -1,0 +1,42 @@
+extern data i32 $library_alias
+extern data i32 $library_word
+extern data tls i32 $library_tls
+extern fn i32 $read_copy()
+extern fn i32 $step_library()
+extern fn i32 $puts(ptr)
+
+data ptr $word_pointer = $library_word
+data tls i32 $local_tls = 7 align 32
+
+export fn i32 $main() {
+@entry:
+  %copied = call i32 $read_copy()
+  %initialized = eq i32 %copied, 14
+  store i32 31, $library_alias
+  %foreign = tlsaddr $library_tls
+  %before = load i32 %foreign
+  %step = call i32 $step_library()
+  %after = load i32 %foreign
+  %local = tlsaddr $local_tls
+  %value = load i32 %local
+  %pointer = load ptr $word_pointer
+  %same_pointer = eq ptr %pointer, $library_word
+  %word = load i32 %pointer
+  %begin_ok = eq i32 %before, 23
+  %step_ok = eq i32 %step, 55
+  %end_ok = eq i32 %after, 24
+  %local_ok = eq i32 %value, 7
+  %word_ok = eq i32 %word, 19
+  %tls_updates = and i1 %begin_ok, %end_ok
+  %tls_ok = and i1 %tls_updates, %local_ok
+  %copy_ok = and i1 %initialized, %step_ok
+  %imports_ok = and i1 %same_pointer, %word_ok
+  %state_ok = and i1 %tls_ok, %copy_ok
+  %ok = and i1 %state_ok, %imports_ok
+  br %ok, @report, @fail
+@report:
+  call i32 $puts(ptr c"dynamic glibc ok")
+  ret 0
+@fail:
+  ret 1
+}

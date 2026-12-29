@@ -1,0 +1,38 @@
+# Target: x86_32-linux
+# Output:
+
+fn i32 $odd(i33 %left, i33 %right) noinline {
+@entry:
+  %signed_q = sdiv i33 %left, %right
+  %signed_r = srem i33 %left, %right
+  %unsigned_q = udiv i33 %left, %right
+  %unsigned_r = urem i33 %left, %right
+  %a = eq i33 %signed_q, -1
+  %b = eq i33 %signed_r, -2
+  %c = eq i33 %unsigned_q, 2863311529
+  %d = eq i33 %unsigned_r, 0
+  %signed_ok = and i1 %a, %b
+  %unsigned_ok = and i1 %c, %d
+  %ok = and i1 %signed_ok, %unsigned_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+fn i32 $full(i64 %left, i64 %right) noinline {
+@entry:
+  %quotient = udiv i64 %left, %right
+  %remainder = urem i64 %left, %right
+  %quotient_ok = eq i64 %quotient, 4294967295
+  %remainder_ok = eq i64 %remainder, 0
+  %ok = and i1 %quotient_ok, %remainder_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
+
+export fn i32 $main() {
+@entry:
+  %odd = call i32 $odd(i33 8589934587, i33 3)
+  %full = call i32 $full(i64 18446744073709551615, i64 4294967297)
+  %status = or i32 %odd, %full
+  ret %status
+}

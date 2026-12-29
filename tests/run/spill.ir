@@ -1,0 +1,55 @@
+# Enough simultaneously live values to force register spilling, mixed with
+# real calls (so the callee-saved registers holding some of them must survive
+# a call that clobbers every caller-saved one).
+# Output:
+#   sum: 255
+
+extern fn i32 $printf(ptr, ...)
+
+fn i32 $next(i32 %x) noinline {
+@entry:
+  %d = mul i32 %x, 2
+  %r = add i32 %d, 1
+  ret %r
+}
+
+export fn i32 $main() {
+@entry:
+  %a1 = call i32 $next(i32 1)
+  %a2 = call i32 $next(i32 2)
+  %a3 = call i32 $next(i32 3)
+  %a4 = call i32 $next(i32 4)
+  %a5 = call i32 $next(i32 5)
+  %a6 = call i32 $next(i32 6)
+  %a7 = call i32 $next(i32 7)
+  %a8 = call i32 $next(i32 8)
+  %a9 = call i32 $next(i32 9)
+  %a10 = call i32 $next(i32 10)
+  %a11 = call i32 $next(i32 11)
+  %a12 = call i32 $next(i32 12)
+  %a13 = call i32 $next(i32 13)
+  %a14 = call i32 $next(i32 14)
+  %a15 = call i32 $next(i32 15)
+  # Keep the inputs live across both operations. 3 * 31 + 5 - 29 * 7 = -105.
+  %first_product = mul i32 %a1, %a15
+  %mixed = add i32 %a2, %first_product
+  %second_product = mul i32 %a14, %a3
+  %difference = sub i32 %mixed, %second_product
+  %s1 = add i32 %a1, %a15
+  %s2 = add i32 %s1, %a2
+  %s3 = add i32 %s2, %a14
+  %s4 = add i32 %s3, %a3
+  %s5 = add i32 %s4, %a13
+  %s6 = add i32 %s5, %a4
+  %s7 = add i32 %s6, %a12
+  %s8 = add i32 %s7, %a5
+  %s9 = add i32 %s8, %a11
+  %s10 = add i32 %s9, %a6
+  %s11 = add i32 %s10, %a10
+  %s12 = add i32 %s11, %a7
+  %s13 = add i32 %s12, %a9
+  %s14 = add i32 %s13, %a8
+  call i32 $printf(ptr c"sum: %d\n", ..., i32 %s14)
+  %status = add i32 %difference, 105
+  ret %status
+}

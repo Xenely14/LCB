@@ -1,0 +1,69 @@
+# Nested calls split phi predecessors, including a loop backedge.
+# Output:
+#   inline cfg 10 20 14 8
+extern fn i32 $printf(ptr, ...)
+
+data ptr $leaf_pointer = $leaf
+
+fn i32 $leaf(i32 %value) {
+@entry:
+  switch i32 %value, @other [ 0: @zero, 1..2: @small ]
+@zero:
+  ret 5
+@small:
+  %small_value = add i32 %value, 4
+  ret %small_value
+@other:
+  %other_value = add i32 %value, 1
+  ret %other_value
+}
+
+fn cc(fast) i32 $step(i32 %value) inline {
+@entry:
+  %first = call i32 $leaf(i32 %value)
+  %second = call i32 $leaf(i32 %first)
+  ret %second
+}
+
+fn i32 $loop(i32 %input) inline {
+@entry:
+  jmp @loop
+@loop:
+  %value = phi i32 [@entry: %input], [@back: %next]
+  %index = phi i32 [@entry: 0], [@back: %increment]
+  %again = slt i32 %index, 2
+  br %again, @back, @done
+@back:
+  %next = call cc(fast) i32 $step(i32 %value)
+  %increment = add i32 %index, 1
+  jmp @loop
+@done:
+  ret %value
+}
+
+export fn i32 $choose(i32 %input) noinline {
+@entry:
+  %test = sge i32 %input, 0
+  br %test, @yes, @no
+@yes:
+  %first = call i32 $loop(i32 %input)
+  %second = call cc(fast) i32 $step(i32 %first)
+  jmp @join
+@no:
+  %alternate = call cc(fast) i32 $step(i32 12)
+  jmp @join
+@join:
+  %result = phi i32 [@yes: %second], [@no: %alternate]
+  ret %result
+}
+
+export fn i32 $main() {
+@entry:
+  %zero = call i32 $choose(i32 0)
+  %big = call i32 $choose(i32 14)
+  %negative = call i32 $choose(i32 -1)
+  %pointer = load ptr $leaf_pointer
+  %indirect = call i32 %pointer(i32 7)
+  call i32 $printf(ptr c"inline cfg %d %d %d %d\n", ..., i32 %zero, i32 %big, i32 %negative, i32 %indirect)
+  ret 0
+}

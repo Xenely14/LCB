@@ -1,0 +1,31 @@
+# Target: x86_32-linux
+# Output:
+data i127 $mask = 79228162514264337593543950336
+data i80 $bytes = 0x0102030405060708090a
+data i33 $zero = zero
+
+export fn i32 $main() {
+@entry:
+  %mask = load volatile i127 $mask
+  %bytes = load volatile i80 $bytes
+  %zero = load volatile i33 $zero
+  %leading = clz i127 %mask
+  %trailing = ctz i127 %mask
+  %count = popcount i127 %mask
+  %reversed = bswap i80 %bytes
+  %zero_leading = clz i33 %zero
+  %zero_trailing = ctz i33 %zero
+  %a = eq i127 %leading, 30
+  %b = eq i127 %trailing, 96
+  %c = eq i127 %count, 1
+  %d = eq i80 %reversed, 0x0a090807060504030201
+  %e = eq i33 %zero_leading, 33
+  %f = eq i33 %zero_trailing, 33
+  %scan_ok = and i1 %a, %b
+  %other_ok = and i1 %c, %d
+  %zero_ok = and i1 %e, %f
+  %value_ok = and i1 %scan_ok, %other_ok
+  %ok = and i1 %value_ok, %zero_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

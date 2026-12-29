@@ -1,0 +1,17 @@
+# Target: riscv64-linux
+# Output:
+
+export fn i32 $main() {
+@entry:
+  %slot = alloca i64
+  %value = asm i64 "addi {out}, {0}, 5; mul {out}, {out}, {1}\n.word 0x13 # nop" [
+    out(reg), in(reg) i64 16, in(reg) i64 2]
+  asm "sd {1}, 0({0})" [in(reg) ptr %slot, in(reg) i64 %value, clobber(memory)]
+  %loaded = asm i64 "ld {out}, 0({0})" [out(reg), in(reg) ptr %slot, clobber(memory)]
+  %number_ok = eq i64 %loaded, 42
+  %float = asm f64 "fadd.d {out}, {0}, {1}" [out(reg), in(reg) f64 1.5, in(reg) f64 0.5]
+  %float_ok = feq f64 %float, 2.0
+  %ok = and i1 %number_ok, %float_ok
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

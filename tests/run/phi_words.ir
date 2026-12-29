@@ -1,0 +1,29 @@
+# Swap two i128 values and two f64 values on the same loop edge.
+# Output:
+data i32 $turns = 3
+
+export fn i32 $main() {
+@entry:
+  %count = load volatile i32 $turns
+  jmp @loop
+@loop:
+  %remaining = phi i32 [@entry: %count], [@step: %next]
+  %left = phi i128 [@entry: 0x123456789abcdef00112233445566778], [@step: %right]
+  %right = phi i128 [@entry: 0x76543210fedcba988776655443322110], [@step: %left]
+  %low = phi f64 [@entry: 1.5], [@step: %high]
+  %high = phi f64 [@entry: 4.25], [@step: %low]
+  %done = eq i32 %remaining, 0
+  br %done, @check, @step
+@step:
+  %next = sub i32 %remaining, 1
+  jmp @loop
+@check:
+  %first = eq i128 %left, 0x76543210fedcba988776655443322110
+  %second = eq i128 %right, 0x123456789abcdef00112233445566778
+  %integers = and i1 %first, %second
+  %difference = fsub f64 %low, %high
+  %floats = feq f64 %difference, 2.75
+  %ok = and i1 %integers, %floats
+  %status = select i32 %ok, 0, 1
+  ret %status
+}

@@ -1,0 +1,64 @@
+data i32 $local_value = 19
+export data i32 $plugin_value = 23
+export data i32 $plugin_interposed = 101
+extern data i32 $host_value
+
+data tls i32 $local_tls = 29
+export data tls i32 $plugin_tls = 43
+extern data tls i32 $host_tls
+extern fn i32 $host_scale(i32)
+
+fn i32 $add_local(i32 %input) noinline {
+@entry:
+  %local = load i32 $local_value
+  %result = add i32 %input, %local
+  ret %result
+}
+
+export fn i32 $plugin_score(i32 %input) {
+@entry:
+  %local = call i32 $add_local(i32 %input)
+  %host = load i32 $host_value
+  %plugin = load i32 $plugin_value
+  %interposed = load i32 $plugin_interposed
+  %subtotal = add i32 %local, %host
+  %subtotal = add i32 %subtotal, %plugin
+  %subtotal = add i32 %subtotal, %interposed
+  %result = call i32 $host_scale(i32 %subtotal)
+  ret %result
+}
+
+export fn ptr $plugin_text() {
+@entry:
+  ret c"private data"
+}
+
+export fn f64 $plugin_float(f64 %input) {
+@entry:
+  %result = fadd f64 %input, 2.25
+  ret %result
+}
+
+export fn ptr $plugin_tls_address() {
+@entry:
+  %pointer = tlsaddr $plugin_tls
+  ret %pointer
+}
+
+export fn ptr $host_tls_address() {
+@entry:
+  %pointer = tlsaddr $host_tls
+  ret %pointer
+}
+
+export fn i32 $add_local_tls(i32 %first, i32 %second, i32 %third, i32 %fourth) {
+@entry:
+  %pointer = tlsaddr $local_tls
+  %old = load i32 %pointer
+  %increment = add i32 %first, %second
+  %increment = add i32 %increment, %third
+  %increment = add i32 %increment, %fourth
+  %new = add i32 %old, %increment
+  store i32 %new, %pointer
+  ret %old
+}
