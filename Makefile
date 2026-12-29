@@ -16,6 +16,10 @@ CASES = $(wildcard tests/valid/*.ir) $(PROGRAMS)
 
 all: build/lcb
 
+ifneq ($(filter live build/live/%,$(MAKECMDGOALS)),)
+include examples/live/live.mk
+endif
+
 build:
 	mkdir -p build/run
 

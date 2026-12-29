@@ -1,13 +1,17 @@
 """Run the LCB examples from the repository root with Python 3."""
 import argparse
 import ctypes
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parent / "build"
+SCENES = ("maze", "sand", "vortex")
 WINDOWS = sys.platform == "win32"
 LCB = BUILD / ("lcb.exe" if WINDOWS else "lcb")
 
@@ -70,9 +74,36 @@ def portable(host):
         run(*outputs[host])
 
 
-def main():
-    from live import SCENES, play
+def interactive(name, gif):
+    program = BUILD / "live" / (name + ".exe" if WINDOWS else name)
+    if not program.is_file():
+        if WINDOWS:
+            shell = shutil.which("pwsh") or "powershell.exe"
+            cmd = [shell, "-NoProfile", "-File", HERE / "live/build.ps1"]
+        else:
+            cmd = ["make", "live"]
+        subprocess.run(cmd, check=True, cwd=HERE.parent)
+    if not gif:
+        subprocess.run([program], check=True)
+        return
 
+    # The native executable writes the same pixels it uploads to OpenGL.
+    output = BUILD / (name + ".gif")
+    with tempfile.TemporaryDirectory(dir=BUILD) as work:
+        rgb = Path(work) / "frames.rgb"
+        subprocess.run([program, "--frames", rgb], check=True)
+        cmd = [os.environ.get("FFMPEG", "ffmpeg"), "-loglevel", "error", "-y",
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "288x162", "-r", "16",
+               "-i", rgb, "-filter_complex", "split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none",
+               "-loop", "0", output]
+        try:
+            subprocess.run(cmd, check=True)
+        except FileNotFoundError:
+            raise SystemExit("Install FFmpeg or set FFMPEG to its executable path to use --gif.")
+    print(output)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("example", choices=[*SCENES, "portable", "atomic", "ownership", "mandelbrot", "raytrace"])
     parser.add_argument("--run", metavar="TARGET", help="run portable outputs matching the OS and Python ABI")
@@ -85,13 +116,11 @@ def main():
         parser.error("--bench needs a CPU renderer")
     if args.run and args.example != "portable":
         parser.error("--run is only valid for portable")
+    if args.example in SCENES:
+        return interactive(args.example, args.gif)
     if not LCB.is_file():
         parser.error(f"Build LCB first or put the prebuilt compiler in build/{LCB.name}")
-    if args.example in SCENES:
-        source_name, _ = SCENES[args.example]
-        module = library(args.example, source_name)
-        play(args.example, module, BUILD / (args.example + ".gif") if args.gif else None)
-    elif args.example == "portable":
+    if args.example == "portable":
         portable(args.run)
     elif args.example == "atomic":
         from atomic.counter import check

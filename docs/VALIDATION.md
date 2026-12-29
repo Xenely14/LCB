@@ -67,9 +67,16 @@ The two [CPU renderers](../examples/README.md#cpu-rendering) produced identical 
 
 ## Interactive examples
 
-The [vortex, maze and sand demos](../examples/README.md#interactive-examples) each linked as a shared library for all 13 targets at both optimization levels. The three recorded sequences contain 84 frames each. Windows x64 and Linux ARM64 produced matching RGB buffers for both optimization levels. Decoding the README GIFs reproduced every frame.
+The [vortex, maze and sand demos](../examples/README.md#interactive-examples) run as native OpenGL executables. The built-in linker produced all three on Windows x64 and ARM64 Linux. Each program ran two sequences of 84 frames, one automatic and one with scripted pointer input. All 504 RGB frames on each host matched the previous Python implementation byte for byte. The original GIFs were also reproduced without changing a byte.
 
-The checks also compared maze distances against a reference breadth-first search, counted grains before and after each sand step and verified that an isolated vortex preserved the distance of each particle from its center.
+| Host | OpenGL renderer | Framebuffer readback |
+| --- | --- | --- |
+| Windows x64 | AMD Radeon Graphics | 252 automatic frames matched at 864 × 486 |
+| Raspberry Pi 5, ARM64 Linux | Mesa llvmpipe under Xvfb, software rendering | 252 automatic frames matched at 864 × 486 |
+
+The `--check` mode reads the back buffer before swapping and checks every pixel against the nearest-neighbor expansion of the 288 × 162 source. The separate pointer test held the left button for frames 5 through 43 (zero-based), moving to `(5i mod 288, 7i mod 162)` at frame `i`. The input checks also covered a short click, pause, resume and reset.
+
+The IR kernels were separately linked as shared libraries for all 13 targets at both optimization levels. The original checks compared maze distances against a reference breadth-first search, counted grains before and after each sand step and verified that an isolated vortex preserved the distance of each particle from its center.
 
 ## Reproduce the checks
 

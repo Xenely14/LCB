@@ -31,17 +31,18 @@ LCB turns typed intermediate representation into native code. Feed it a text fil
   </tr>
 </table>
 
-The first row shows recordings of three interactive programs. LCB compiles each IR file into a native shared library. A [Python host](examples/live.py) passes it arrays of particles or cells, draws the results and handles the mouse.
+The first row shows three **native OpenGL programs**. LCB compiles the simulation kernels and links the executables on Windows x64 and Linux. C code prepares a 288 × 162 RGB frame. [OpenGL](examples/live/window.c) draws it at exactly 3× scale using nearest-neighbor sampling. GLFW handles the window and input. No Python runtime is required.
 
-[Build LCB](#build-from-source) or place a [prebuilt compiler](#prebuilt-binaries) in `build/`. Run any of these commands from the repository root with Python 3.9+ and Tk.
+On Windows x64 with [LCB](#quick-start), MSVC and the Windows SDK, run these commands in PowerShell 7 from the repository root to build all three and launch one.
 
-```sh
-python examples/demo.py vortex
-python examples/demo.py maze
-python examples/demo.py sand
+```powershell
+.\examples\live\build.ps1
+.\build\live\vortex.exe
 ```
 
-**Drag** to move the vortices, pick a destination or pour sand. **Space** pauses, **R** resets and **Esc** closes the window. [Record a GIF without a display](examples/README.md#record-a-gif).
+On Linux with GLFW and OpenGL development files, run `make live` and `./build/live/vortex`. Replace `vortex` with `maze` or `sand` to try the other scenes.
+
+**Drag** to move the vortices, pick a destination or pour sand. **Space** pauses, **R** resets and **Esc** closes the window. [Build details and pixel checks](examples/README.md#interactive-examples) · [Record a GIF](examples/README.md#record-a-gif).
 
 <details>
 <summary>Render the two still images or build both Windows versions of the cube</summary>

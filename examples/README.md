@@ -1,44 +1,74 @@
 # Examples
 
-Build [LCB](../README.md#build-from-source) or copy a [prebuilt driver](../README.md#prebuilt-binaries) into the repository as `build/lcb` or `build/lcb.exe`. Run these commands from the repository root with Python 3.9 or later (`python3` on most Unix hosts). The [demo driver](demo.py) uses the standard library. The [raylib cube](raylib) has its own Windows build script.
+Run the commands from the repository root. The [OpenGL programs](#interactive-examples) and [raylib cube](raylib) run without Python. The [other demos](demo.py) use Python 3.9+ and a [local build](../README.md#build-from-source) or [prebuilt driver](../README.md#prebuilt-binaries) in `build/`.
 
 ## Interactive examples
 
-Run one command at a time with Python 3.9+ and Tk. The [driver](demo.py) builds a shared library for the host at `-O1`. The [window](live.py) uses `ctypes` to share arrays with that library. Press **Space** to pause or continue, **R** to restart and **Esc** to close.
+The three programs run as native executables. Each combines an LCB IR kernel, a small C scene and a shared [OpenGL window implementation](live/window.c). GLFW handles the window, keyboard and mouse. The CPU produces one 288 × 162 RGB texture per frame. OpenGL displays it at 864 × 486 with nearest-neighbor sampling and dithering disabled. Each source pixel covers a solid 3 × 3 block.
+
+### Build and run
+
+On Windows x64, install the Visual Studio C++ tools and Windows SDK and put LCB in `build/lcb.exe`. Run the following commands in PowerShell 7. The [build script](live/build.ps1) downloads the [GLFW 3.4 Windows archive](https://github.com/glfw/glfw/releases/tag/3.4), checks its SHA-256 and caches it under `build/live/`. MSVC compiles the C files. LCB compiles the IR and links each executable with static GLFW and the C runtime.
+
+```powershell
+.\examples\live\build.ps1
+.\build\live\vortex.exe
+```
+
+The three EXEs run independently. Keep the included `GLFW-LICENSE.md` alongside the LCB license when packaging them.
+
+On Linux with glibc, use a C11 compiler, GNU Make, pkg-config, GLFW 3 and the OpenGL development files. The [build rules](live/live.mk) use the built-in LCB linker on Linux and the host C toolchain for the final link on other Unix systems.
+
+```sh
+make -j4 live
+./build/live/vortex
+```
+
+Replace `vortex` with `maze` or `sand` for the other programs. A window requires a desktop and OpenGL 2.1 compatibility support. Press **Space** to pause or continue, **R** to restart and **Esc** to close.
+
+### Check the pixels
+
+Pass `--check` to any executable to render 84 frames in an invisible window. This still needs an OpenGL context. Before swapping buffers, the program reads back the framebuffer and checks all nine copies of each source pixel against the RGB data. A mismatch returns a nonzero exit status. See the [validation results](../docs/VALIDATION.md#interactive-examples).
+
+```sh
+./build/live/maze --check
+```
+
+For a display-free run, `--frames FILE` writes 84 consecutive frames as raw RGB24 in top-to-bottom order. This path skips GLFW and OpenGL. The optional [Python driver](demo.py) still accepts `python examples/demo.py maze` and starts the same executable.
 
 ### Particle vortices
 
 [![Two clouds of particles mixing](../docs/assets/vortex.gif)](vortex/step.ir)
 
 ```sh
-python examples/demo.py vortex
+./build/live/vortex
 ```
 
-Drag to move the centers. The [native step](vortex/step.ir) rotates 1,100 points around a center. Each point turns more slowly farther from the center. Applying the same step around a second center mixes the two clouds. Python fades the trails between frames.
+Drag to move the centers. The [native step](vortex/step.ir) rotates 1,100 points around a center. Each point turns more slowly farther from the center. Applying the same step around a second center mixes the two clouds. The [scene](vortex/scene.c) fades the trails between frames.
 
 ### Shortest path
 
 [![Wavefront search in a maze](../docs/assets/maze.gif)](maze/flood.ir)
 
 ```sh
-python examples/demo.py maze
+./build/live/maze
 ```
 
-Click or drag to choose the red destination. The [breadth-first search](maze/flood.ir) fills an integer grid using a queue supplied by the host. A wall is `-1`, an unvisited cell is `0` and the starting cell is `1`. The host animates the distances in teal. Following decreasing values from the goal traces a shortest route in gold. Changing the goal reuses the same distance grid.
+Click or drag to choose the red destination. The [breadth-first search](maze/flood.ir) fills an integer grid using a queue supplied by the host. A wall is `-1`, an unvisited cell is `0` and the starting cell is `1`. The [scene](maze/scene.c) animates the distances in teal. Following decreasing values from the goal traces a shortest route in gold. Changing the goal reuses the same distance grid.
 
 ### Falling sand
 
 [![Colored sand settling around rocks](../docs/assets/sand.gif)](sand/step.ir)
 
 ```sh
-python examples/demo.py sand
+./build/live/sand
 ```
 
-Hold the mouse button to pour sand at the pointer. Release it to restore the three streams. The [simulation](sand/step.ir) updates a byte per cell from bottom to top. A grain moves down if it can, then tries the two diagonals in a varying order. The bottom-up traversal keeps a grain from moving twice in one step.
+Hold the mouse button to pour sand at the pointer. Release it to restore the [three streams](sand/scene.c). The [simulation](sand/step.ir) updates a byte per cell from bottom to top. A grain moves down if it can, then tries the two diagonals in a varying order. The bottom-up traversal keeps a grain from moving twice in one step.
 
 ### Record a GIF
 
-With FFmpeg on `PATH`, add `--gif` to any of the three commands to record 84 frames to `build/` without opening a window. This mode does not need Tk or a display. The optional `FFMPEG` environment variable selects a specific executable.
+After building the programs, use Python 3.9+ and FFmpeg to encode the native frame dumps into GIFs in `build/`. This mode works without a display. The optional `FFMPEG` environment variable selects a specific executable.
 
 ```sh
 python examples/demo.py vortex --gif
