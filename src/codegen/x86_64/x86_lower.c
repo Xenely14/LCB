@@ -7,17 +7,6 @@
 
 /* ---------------- instructions and registers ---------------- */
 
-void x86_copy(Lowering *lowering, uint32_t destination, uint32_t source) {
-    int opcode = mir_class(lowering->machine, destination) == MIR_FLOAT ? X86_FCOPY : X86_COPY;
-    lower_emit(lowering, opcode, 8, mir_reg(destination), mir_reg(source));
-}
-
-uint32_t x86_bits(Lowering *lowering, IrType type) {
-    return type == IR_F32 ? 32 : lower_bits(lowering, type);
-}
-
-int x86_width(Lowering *lowering, IrType type) { return x86_bits(lowering, type) <= 32 ? 4 : 8; }
-
 uint32_t x86_number(Lowering *lowering, uint64_t value, int width) {
     uint32_t reg = lower_new_reg(lowering, MIR_INT);
     if (width == 4) value &= 0xffffffffu;
@@ -90,7 +79,7 @@ uint32_t x86_value(Lowering *lowering, IrOperand operand, IrType type) {
     uint64_t value;
     if (!ir_is_constant(operand)) return lowering->local_registers[operand];
     if (integer_constant(lowering->compiler, operand, &value))
-        return x86_number(lowering, value, x86_width(lowering, type));
+        return x86_number(lowering, value, lower_width(lowering, type));
     constant = ir_constant(lowering->compiler->module, operand);
     switch (constant->kind) {
     case IR_CONSTANT_FLOAT:
@@ -129,7 +118,7 @@ uint32_t x86_extend_reg(Lowering *lowering, uint32_t source, uint32_t bits, bool
 
 uint32_t x86_extended(Lowering *lowering, IrOperand operand, IrType type, bool is_signed,
                       int width) {
-    uint32_t bits = x86_bits(lowering, type);
+    uint32_t bits = lower_bits(lowering, type);
     uint64_t value;
     if (integer_constant(lowering->compiler, operand, &value))
         return x86_number(lowering, ir_extend(value, bits, is_signed), width);
@@ -156,7 +145,7 @@ static MirOperand second_operand(Lowering *lowering, IrOperand operand, IrType t
     uint64_t value;
     if (integer_constant(lowering->compiler, operand, &value)) {
         if (extension != RAW)
-            value = ir_extend(value, x86_bits(lowering, type), extension == SIGN);
+            value = ir_extend(value, lower_bits(lowering, type), extension == SIGN);
         return integer_operand(lowering, value, width);
     }
     return mir_reg(operand_reg(lowering, operand, type, extension, width));
@@ -256,7 +245,7 @@ void x86_stack_allocate(Lowering *lowering, uint32_t size) {
         return;
     }
     remaining = lower_new_reg(lowering, MIR_INT);
-    x86_copy(lowering, remaining, size);
+    lower_copy(lowering, remaining, size);
     loop = lower_new_block(lowering);
     step = lower_new_block(lowering);
     done = lower_new_block(lowering);
@@ -289,7 +278,7 @@ static void allocate_dynamic(Lowering *lowering, uint32_t result, uint32_t size,
 /* ---------------- integer arithmetic ---------------- */
 
 static void lower_binary(Lowering *lowering, const IrInstruction *instruction, int opcode) {
-    int width = x86_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t left = x86_value(lowering, instruction->first, instruction->type);
     set_result(
         lowering, instruction,
@@ -299,7 +288,7 @@ static void lower_binary(Lowering *lowering, const IrInstruction *instruction, i
 
 static void lower_shift(Lowering *lowering, const IrInstruction *instruction, int opcode,
                         int extension) {
-    int width = x86_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t shifted =
         operand_reg(lowering, instruction->first, instruction->type, extension, width);
     uint64_t amount;
@@ -310,7 +299,7 @@ static void lower_shift(Lowering *lowering, const IrInstruction *instruction, in
         /* the processor looks at the low 5-6 bits: i1..i7 must have the rest cleared */
         uint32_t count_register =
             operand_reg(lowering, instruction->second, instruction->type,
-                        x86_bits(lowering, instruction->type) < 8 ? ZERO : RAW, 4);
+                        lower_bits(lowering, instruction->type) < 8 ? ZERO : RAW, 4);
         lower_emit(lowering, X86_COPY, 8, mir_reg(RCX), mir_reg(count_register));
         count = mir_reg(RCX);
     }
@@ -337,7 +326,7 @@ static void lower_overflow(Lowering *lowering, const IrInstruction *instruction)
     int opcode = instruction->opcode;
     bool multiply = opcode == IR_OP_SMULOF || opcode == IR_OP_UMULOF;
     bool sign = opcode == IR_OP_SADDOF || opcode == IR_OP_SSUBOF;
-    uint32_t bits = x86_bits(lowering, instruction->type);
+    uint32_t bits = lower_bits(lowering, instruction->type);
     int width = bits <= 32 ? 4 : 8;
     uint32_t padding = (uint32_t)(width * 8) - bits;
     if (multiply && padding) {
@@ -347,7 +336,7 @@ static void lower_overflow(Lowering *lowering, const IrInstruction *instruction)
     uint32_t left = x86_value(lowering, instruction->first, instruction->type);
     uint32_t right = x86_value(lowering, instruction->second, instruction->type);
     if (opcode == IR_OP_UMULOF) {
-        x86_copy(lowering, RAX, left);
+        lower_copy(lowering, RAX, left);
         x86_one_operand_math(lowering, X86_MUL1, width, right, BIT(RAX));
     } else {
         /* Align the declared sign and carry positions with the hardware flags. */
@@ -367,9 +356,9 @@ static int compare_flags(Lowering *lowering, const IrInstruction *instruction) {
     int opcode = instruction->opcode;
     IrType type = instruction->type;
     if (opcode <= IR_OP_UGE) {
-        uint32_t bits = x86_bits(lowering, type);
+        uint32_t bits = lower_bits(lowering, type);
         int extension = ir_signed_order(opcode) ? SIGN : ZERO;
-        int width = x86_width(lowering, type);
+        int width = lower_width(lowering, type);
         if (bits == 8 || bits == 16) {
             width = (int)bits / 8;
             extension = RAW;
@@ -405,7 +394,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction,
                          const IrInstruction *comparison) {
     bool is_float = ir_type_is_float(instruction->type);
     int width =
-        is_float ? (instruction->type == IR_F32 ? 4 : 8) : x86_width(lowering, instruction->type);
+        is_float ? (instruction->type == IR_F32 ? 4 : 8) : lower_width(lowering, instruction->type);
     uint32_t if_true = x86_value(lowering, instruction->second, instruction->type),
              if_false = x86_value(lowering, instruction->third, instruction->type);
     uint32_t result = lower_new_reg(lowering, MIR_INT);
@@ -417,7 +406,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction,
         lower_emit(lowering, X86_MOVD, width, mir_reg(result), mir_reg(if_false));
         if_true = true_bits;
     } else {
-        x86_copy(lowering, result, if_false);
+        lower_copy(lowering, result, if_false);
     }
     if (comparison) condition = compare_flags(lowering, comparison);
     else test_bool(lowering, instruction->first);
@@ -427,7 +416,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction,
         lower_emit(lowering, X86_MOVD, width, mir_reg(lowering->local_registers[instruction->result]),
                  mir_reg(result));
     else
-        x86_copy(lowering, lowering->local_registers[instruction->result], result);
+        lower_copy(lowering, lowering->local_registers[instruction->result], result);
 }
 
 /* ---------------- floating point and conversions ---------------- */
@@ -436,7 +425,7 @@ static void lower_float_binary(Lowering *lowering, const IrInstruction *instruct
     uint32_t left = x86_value(lowering, instruction->first, instruction->type),
              right = x86_value(lowering, instruction->second, instruction->type);
     uint32_t result = lower_new_reg(lowering, MIR_FLOAT);
-    x86_copy(lowering, result, left);
+    lower_copy(lowering, result, left);
     lower_emit(lowering, opcode, instruction->type == IR_F32 ? 4 : 8, mir_reg(result),
              mir_reg(right));
     set_result(lowering, instruction, result);
@@ -473,7 +462,7 @@ static uint32_t swap_bytes(Lowering *lowering, uint32_t value, uint32_t bits) {
     uint32_t result = lower_new_reg(lowering, MIR_INT);
     MirOperand none = {0};
 
-    x86_copy(lowering, result, value);
+    lower_copy(lowering, result, value);
     lower_emit(lowering, X86_BSWAP, 8, mir_reg(result), none);
     if (bits != 64) /* the swap above reversed all 8 bytes: bring the real ones down to the bottom */
         result = lower_two_address(lowering, X86_SHR, 8, result, mir_immediate(64 - bits));
@@ -489,8 +478,8 @@ uint32_t x86_bit_operation_value(Lowering *lowering, int opcode, uint32_t value,
 }
 
 static void lower_bit_operation(Lowering *lowering, const IrInstruction *instruction) {
-    uint32_t bits = x86_bits(lowering, instruction->type);
-    int width = instruction->opcode == IR_OP_BSWAP ? 8 : x86_width(lowering, instruction->type);
+    uint32_t bits = lower_bits(lowering, instruction->type);
+    int width = instruction->opcode == IR_OP_BSWAP ? 8 : lower_width(lowering, instruction->type);
     uint32_t value = operand_reg(lowering, instruction->first, instruction->type, ZERO, width);
     set_result(lowering, instruction, x86_bit_operation_value(lowering, instruction->opcode, value, bits));
 }
@@ -531,7 +520,7 @@ static void float_to_u64(Lowering *lowering, uint32_t destination, uint32_t valu
     lower_emit(lowering, opcode, 8, mir_reg(destination), mir_reg(value));
     lower_jump(lowering, done_block);
     lowering->block = large_block;
-    x86_copy(lowering, excess, value);
+    lower_copy(lowering, excess, value);
     lower_emit(lowering, X86_FSUB, size, mir_reg(excess), mir_reg(limit));
     lower_emit(lowering, opcode, 8, mir_reg(destination), mir_reg(excess));
     lower_emit(lowering, X86_BTC, 8, mir_reg(destination), mir_immediate(63));
@@ -541,24 +530,26 @@ static void float_to_u64(Lowering *lowering, uint32_t destination, uint32_t valu
 
 static void lower_convert(Lowering *lowering, const IrInstruction *instruction) {
     IrType from = instruction->type, to = instruction->extra;
-    uint32_t result = lower_new_reg(lowering, lower_class(to)), operand_register, bits;
+    uint32_t result, operand_register, bits;
 
     switch (instruction->opcode) {
     case IR_OP_ZEXT:
     case IR_OP_SEXT:
         result = x86_extended(lowering, instruction->first, from, instruction->opcode == IR_OP_SEXT,
-                              x86_width(lowering, to));
+                              lower_width(lowering, to));
         break;
     case IR_OP_INTTOPTR: result = x86_extended(lowering, instruction->first, from, false, 8); break;
     case IR_OP_TRUNC:
     case IR_OP_PTRTOINT: result = x86_value(lowering, instruction->first, from); break;
     case IR_OP_BITCAST:
+        result = lower_new_reg(lowering, lower_class(to));
         operand_register = x86_value(lowering, instruction->first, from);
         lower_emit(lowering, X86_MOVD, from == IR_F32 || to == IR_F32 ? 4 : 8, mir_reg(result),
                  mir_reg(operand_register));
         break;
     case IR_OP_FPEXT:
     case IR_OP_FPTRUNC:
+        result = lower_new_reg(lowering, MIR_FLOAT);
         operand_register = x86_value(lowering, instruction->first, from);
         lower_emit(lowering, instruction->opcode == IR_OP_FPEXT ? X86_CVTSS2SD : X86_CVTSD2SS, 8,
                  mir_reg(result), mir_reg(operand_register));
@@ -566,8 +557,9 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
     case IR_OP_SITOFP:
     case IR_OP_UITOFP: {
         bool sign = instruction->opcode == IR_OP_SITOFP;
+        result = lower_new_reg(lowering, MIR_FLOAT);
         int opcode = to == IR_F32 ? X86_CVTSI2SS : X86_CVTSI2SD, width;
-        bits = x86_bits(lowering, from);
+        bits = lower_bits(lowering, from);
         width = bits < 32 || (bits == 32 && sign) ? 4 : 8;
         operand_register = x86_extended(lowering, instruction->first, from, sign, width);
         if (!sign && bits == 64)
@@ -577,8 +569,9 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
         break;
     }
     default: /* fptosi, fptoui */
+        result = lower_new_reg(lowering, MIR_INT);
         operand_register = x86_value(lowering, instruction->first, from);
-        bits = x86_bits(lowering, to);
+        bits = lower_bits(lowering, to);
         if (instruction->opcode == IR_OP_FPTOUI && bits == 64) {
             float_to_u64(lowering, result, operand_register, from);
         } else { /* unsigned integers below 64 bits fit the signed 64-bit conversion */
@@ -602,7 +595,7 @@ static void lower_load(Lowering *lowering, const IrInstruction *instruction) {
         lower_emit(lowering, X86_FMOV, instruction->type == IR_F32 ? 4 : 8, mir_reg(result_register),
                  memory);
     else
-        x86_copy(
+        lower_copy(
             lowering, result_register,
             x86_load_bytes(lowering, memory, lowering->compiler->layouts[instruction->type].size));
 }
@@ -610,7 +603,7 @@ static void lower_load(Lowering *lowering, const IrInstruction *instruction) {
 static void lower_store(Lowering *lowering, const IrInstruction *instruction) {
     MirOperand memory = x86_address(lowering, instruction->second);
     uint64_t size = lowering->compiler->layouts[instruction->type].size, value;
-    uint32_t bits = x86_bits(lowering, instruction->type);
+    uint32_t bits = lower_bits(lowering, instruction->type);
 
     if (ir_type_is_float(instruction->type)) {
         lower_emit(lowering, X86_FMOV, (int)size, memory,
@@ -637,13 +630,13 @@ static void lower_atomic_load(Lowering *lowering, const IrInstruction *instructi
     uint32_t address = x86_value(lowering, instruction->first, IR_PTR);
     set_result(lowering, instruction,
               x86_load_bytes(lowering, mir_memory(address, 0),
-                             x86_bits(lowering, instruction->type) / 8));
+                             lower_bits(lowering, instruction->type) / 8));
 }
 
 static void lower_atomic_store(Lowering *lowering, const IrInstruction *instruction) {
     uint32_t address = x86_value(lowering, instruction->second, IR_PTR);
     uint32_t value = x86_value(lowering, instruction->first, instruction->type);
-    x86_store_bytes(lowering, mir_memory(address, 0), value, x86_bits(lowering, instruction->type) / 8);
+    x86_store_bytes(lowering, mir_memory(address, 0), value, lower_bits(lowering, instruction->type) / 8);
     if (instruction->mode == IR_ORDER_SEQCST) lower_emit0(lowering, X86_MFENCE, 0);
 }
 
@@ -657,8 +650,8 @@ static void lower_fence(Lowering *lowering, const IrInstruction *instruction) {
  * requested order, like every locked instruction on x86, so every order maps to the
  * same code. */
 static void lower_atomic_add_sub(Lowering *lowering, const IrInstruction *instruction) {
-    int width = x86_width(lowering, instruction->type);
-    int size = (int)(x86_bits(lowering, instruction->type) / 8); /* the real, maybe narrower, memory size */
+    int width = lower_width(lowering, instruction->type);
+    int size = (int)(lower_bits(lowering, instruction->type) / 8); /* the real, maybe narrower, memory size */
     uint32_t address = x86_value(lowering, instruction->first, IR_PTR);
     uint32_t value = x86_value(lowering, instruction->second, instruction->type);
     /* always a fresh register: xadd overwrites its register operand with the old
@@ -668,7 +661,7 @@ static void lower_atomic_add_sub(Lowering *lowering, const IrInstruction *instru
         delta = lower_two_address(lowering, X86_SUB, width, x86_number(lowering, 0, width), mir_reg(value));
     else {
         delta = lower_new_reg(lowering, MIR_INT);
-        x86_copy(lowering, delta, value);
+        lower_copy(lowering, delta, value);
     }
     /* xadd, like every lock-prefixed instruction, only ever touches the `size` bytes
      * its operand size selects, in memory and in the register alike, so computing
@@ -680,12 +673,12 @@ static void lower_atomic_add_sub(Lowering *lowering, const IrInstruction *instru
 }
 
 static void lower_atomic_xchg(Lowering *lowering, const IrInstruction *instruction) {
-    int size = (int)(x86_bits(lowering, instruction->type) / 8);
+    int size = (int)(lower_bits(lowering, instruction->type) / 8);
     uint32_t address = x86_value(lowering, instruction->first, IR_PTR);
     /* a fresh register, so xchg (which overwrites its register operand with the old
      * memory value) doesn't clobber whatever other use the source ir value still has. */
     uint32_t value = lower_new_reg(lowering, MIR_INT);
-    x86_copy(lowering, value, x86_value(lowering, instruction->second, instruction->type));
+    lower_copy(lowering, value, x86_value(lowering, instruction->second, instruction->type));
     lower_emit(lowering, X86_XCHG, size, mir_memory(address, 0), mir_reg(value));
     set_result(lowering, instruction, value);
 }
@@ -697,8 +690,8 @@ static void lower_atomic_xchg(Lowering *lowering, const IrInstruction *instructi
  * ordinary virtual register `old` right where cmpxchg needs it, then handed straight
  * back, the same discipline lower_divide uses for rax/rdx, just repeated once more. */
 static void lower_atomic_bitop(Lowering *lowering, const IrInstruction *instruction, int opcode) {
-    int width = x86_width(lowering, instruction->type);
-    int size = (int)(x86_bits(lowering, instruction->type) / 8);
+    int width = lower_width(lowering, instruction->type);
+    int size = (int)(lower_bits(lowering, instruction->type) / 8);
     uint32_t address = x86_value(lowering, instruction->first, IR_PTR);
     uint32_t value = x86_value(lowering, instruction->second, instruction->type);
     uint32_t retry_block = lower_new_block(lowering), done_block = lower_new_block(lowering);
@@ -712,10 +705,10 @@ static void lower_atomic_bitop(Lowering *lowering, const IrInstruction *instruct
 
     lowering->block = retry_block;
     attempt = lower_two_address(lowering, opcode, width, old, mir_reg(value));
-    x86_copy(lowering, RAX, old);
+    lower_copy(lowering, RAX, old);
     cmpxchg = lower_emit(lowering, X86_CMPXCHG, size, mir_memory(address, 0), mir_reg(attempt));
     cmpxchg->implicit_uses = cmpxchg->implicit_definitions = BIT(RAX);
-    x86_copy(lowering, old, RAX);
+    lower_copy(lowering, old, RAX);
     lower_flag_branch(lowering, COND_NE, (int64_t)retry_block, (int64_t)done_block);
 
     lowering->block = done_block;
@@ -723,17 +716,17 @@ static void lower_atomic_bitop(Lowering *lowering, const IrInstruction *instruct
 }
 
 static void lower_cmpxchg(Lowering *lowering, const IrInstruction *instruction) {
-    int size = (int)(x86_bits(lowering, instruction->type) / 8);
+    int size = (int)(lower_bits(lowering, instruction->type) / 8);
     uint32_t address = x86_value(lowering, instruction->first, IR_PTR);
     uint32_t expected = x86_value(lowering, instruction->second, instruction->type);
     uint32_t new_value = x86_value(lowering, instruction->third, instruction->type);
     uint32_t result = lower_new_reg(lowering, MIR_INT);
     MirInstruction *cmpxchg;
 
-    x86_copy(lowering, RAX, expected);
+    lower_copy(lowering, RAX, expected);
     cmpxchg = lower_emit(lowering, X86_CMPXCHG, size, mir_memory(address, 0), mir_reg(new_value));
     cmpxchg->implicit_uses = cmpxchg->implicit_definitions = BIT(RAX);
-    x86_copy(lowering, result, RAX); /* old value, success or not, same discipline as lower_divide */
+    lower_copy(lowering, result, RAX); /* old value, success or not, same discipline as lower_divide */
     set_result(lowering, instruction, result);
 }
 
@@ -791,15 +784,15 @@ static void lower_tls_address(Lowering *lowering, const IrInstruction *instructi
         /* The first word of the TLV descriptor points to dyld's resolver. */
         lower_emit(lowering, X86_MOV, 8, mir_reg(RDI), symbol_memory(name, MIR_TLVP));
         x86_emit_call(lowering, mir_memory(RDI, 0), BIT64(RDI), &x86_sysv);
-        x86_copy(lowering, reg, RAX);
+        lower_copy(lowering, reg, RAX);
     } else if (lowering->compiler->target == IR_TARGET_X86_64_OPENBSD) {
         MirOperand helper = {.kind = MIR_SYMBOL, .symbol = "__emutls_get_address", .relocation = MIR_PLT};
         IrSymbol descriptor = *symbol;
         descriptor.name = openbsd_emutls_name(lowering->compiler, symbol, false);
         if (descriptor.flags & IR_SYMBOL_EXPORT) descriptor.flags |= IR_SYMBOL_EXTERN;
-        x86_copy(lowering, RDI, symbol_address(lowering, &descriptor));
+        lower_copy(lowering, RDI, symbol_address(lowering, &descriptor));
         x86_emit_call(lowering, helper, BIT64(RDI), &x86_sysv);
-        x86_copy(lowering, reg, RAX);
+        lower_copy(lowering, reg, RAX);
     } else if (lowering->compiler->windows) { /* TEB -> TLS block array -> module block -> offset */
         uint32_t index = lower_new_reg(lowering, MIR_INT);
         MirOperand entry;
@@ -816,7 +809,7 @@ static void lower_tls_address(Lowering *lowering, const IrInstruction *instructi
     } else if (lowering->compiler->tls_model == ELF_TLS_GENERAL_DYNAMIC) {
         MirOperand descriptor = {.kind = MIR_SYMBOL, .symbol = symbol->name, .relocation = MIR_TLSGD};
         x86_emit_call(lowering, descriptor, 0, &x86_sysv);
-        x86_copy(lowering, reg, RAX);
+        lower_copy(lowering, reg, RAX);
     } else {
         lower_emit(lowering, X86_TLSBASE, 8, mir_reg(reg), none);
         if (lowering->compiler->tls_model == ELF_TLS_INITIAL_EXEC || (symbol->flags & IR_SYMBOL_EXTERN)) {
@@ -854,30 +847,13 @@ static void branch_case(Lowering *lowering, uint32_t value, uint32_t bits,
     lower_branch_out(lowering, span ? COND_BE : COND_E, target);
 }
 
-static void lower_branch(Lowering *lowering, const IrInstruction *instruction) {
-    uint64_t value;
-    if (integer_constant(lowering->compiler, instruction->first, &value)) {
-        lower_jump(lowering, mir_pending_block((value & 1) ? instruction->second : instruction->third));
-        return;
-    }
-    test_bool(lowering, instruction->first);
-    lower_flag_branch(lowering, COND_NE, mir_pending_block(instruction->second),
-                      mir_pending_block(instruction->third));
-}
-
 /* ---------------- instruction dispatch ---------------- */
 
 static void lower_instruction(Lowering *lowering, const IrInstruction *instruction, bool in_entry) {
     if (lowering->compiler->wide_integer && lower_wide(lowering, instruction)) return;
-    if (ir_is_comparison(instruction->opcode)) {
-        lower_compare(lowering, instruction);
-        return;
-    }
-    if (ir_is_cast(instruction->opcode)) {
-        lower_convert(lowering, instruction);
-        return;
-    }
-    switch (instruction->opcode) {
+    if (ir_is_comparison(instruction->opcode)) lower_compare(lowering, instruction);
+    else if (ir_is_cast(instruction->opcode)) lower_convert(lowering, instruction);
+    else switch (instruction->opcode) {
     case IR_OP_ADD: lower_binary(lowering, instruction, X86_ADD); break;
     case IR_OP_SUB: lower_binary(lowering, instruction, X86_SUB); break;
     case IR_OP_MUL: lower_binary(lowering, instruction, X86_IMUL); break;
@@ -919,7 +895,7 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
         break;
     case IR_OP_SELECT: lower_select(lowering, instruction, NULL); break;
     case IR_OP_ALLOCA: {
-        int64_t slot = lower_alloca(lowering, instruction, in_entry, X86_LEA, allocate_dynamic);
+        int64_t slot = lower_alloca(lowering, instruction, in_entry, allocate_dynamic);
         if (slot && lowering->x86.definition_counts[instruction->result] == 1)
             x86_save_address(lowering, instruction->result, mir_memory(MIR_FRAME, slot));
         break;
@@ -939,8 +915,11 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
     case IR_OP_VASTART: x86_vastart(lowering, instruction); break;
     case IR_OP_VAARG: x86_vaarg(lowering, instruction); break;
     case IR_OP_ASM: x86_asm(lowering, instruction); break;
-    case IR_OP_JMP: lower_jump(lowering, mir_pending_block(instruction->second)); break;
-    case IR_OP_BR: lower_branch(lowering, instruction); break;
+    case IR_OP_BR:
+        test_bool(lowering, instruction->first);
+        lower_flag_branch(lowering, COND_NE, mir_pending_block(instruction->second),
+                          mir_pending_block(instruction->third));
+        break;
     case IR_OP_SWITCH: lower_switch(lowering, instruction, 32, branch_case); break;
     case IR_OP_RET: x86_return(lowering, instruction); break;
     case IR_OP_TRAP:

@@ -24,7 +24,7 @@ static void swap_bytes(Lowering *lowering, const uint32_t *words, uint32_t *resu
     uint32_t index, padding = count * 32 - bits;
     for (index = 0; index < count; index++) {
         result[index] = x86_32_new_reg(lowering);
-        x86_32_copy(lowering, result[index], words[count - index - 1]);
+        lower_copy(lowering, result[index], words[count - index - 1]);
         x86_32_emit(lowering, X86_32_BSWAP, mir_reg(result[index]), none);
     }
     if (!padding) return;
@@ -40,7 +40,7 @@ static void swap_bytes(Lowering *lowering, const uint32_t *words, uint32_t *resu
 
 void x86_32_bit_operation(Lowering *lowering, const IrInstruction *instruction) {
     uint32_t wide_bits = wide_integer_bits(lowering->compiler, instruction->type);
-    uint32_t bits = wide_bits ? wide_bits : x86_32_bits(lowering, instruction->type);
+    uint32_t bits = wide_bits ? wide_bits : lower_bits(lowering, instruction->type);
     uint32_t count = x86_32_word_count(bits), result_count = 1, index;
     WordRegs input = {0}, output = {0};
     uint32_t *words = input.word, *result = output.word;
@@ -76,6 +76,6 @@ void x86_32_bit_operation(Lowering *lowering, const IrInstruction *instruction) 
         }
         x86_32_set_wide(lowering, instruction->result, output);
     } else {
-        x86_32_copy(lowering, lowering->local_registers[instruction->result], result[0]);
+        lower_copy(lowering, lowering->local_registers[instruction->result], result[0]);
     }
 }

@@ -437,6 +437,44 @@ static void check_target_diagnostics(void) {
     }
 }
 
+static void check_load_reuse(void) {
+    const char source[] =
+        "extern fn $touch(ptr)\n"
+        "export fn i32 $read(ptr %p, ptr %q, i1 %change) {\n"
+        "@entry:\n"
+        "  %a = load i32 %p\n  %b = load i32 %p\n  %sum = add i32 %a, %b\n"
+        "  br %change, @write, @join\n"
+        "@write:\n"
+        "  %c = load i32 %p\n  store i32 %c, %q\n  %r = load i32 %q\n"
+        "  %sum = add i32 %sum, %r\n  jmp @join\n"
+        "@join:\n"
+        "  %d = load i32 %p\n  call $touch(ptr %q)\n  %e = load i32 %p\n"
+        "  %v = load volatile i32 %p\n  %w = load volatile i32 %p\n"
+        "  %low = and i32 %w, 15\n  %sign = ashr i32 %low, 31\n"
+        "  %sum = add i32 %sum, %d\n  %sum = add i32 %sum, %e\n"
+        "  %sum = add i32 %sum, %sign\n  ret %sum\n}\n";
+    IrError error = {0};
+    IrModule *module = ir_parse(source, sizeof source - 1, &error);
+    int loads = 0, observable = 0, shifts = 0;
+    if (module && ir_verify(module, &error) && ir_optimize(module, &error) && ir_verify(module, &error)) {
+        IrFunction *fn = module->symbols.data[ir_build_find_symbol(module, "read", 4, 1)].function;
+        for (uint32_t i = 0; i < fn->blocks.length; i++) {
+            IrBlock *block = &fn->blocks.data[i];
+            for (uint32_t j = 0; j < block->instructions.length; j++) {
+                IrInstruction *op = &block->instructions.data[j];
+                loads += op->opcode == IR_OP_LOAD;
+                observable += op->opcode == IR_OP_LOAD && (op->flags & IR_FLAG_VOLATILE);
+                shifts += op->opcode == IR_OP_ASHR;
+            }
+        }
+    }
+    if (loads != 5 || observable != 2 || shifts) {
+        fprintf(stderr, "load reuse: %d loads, %d volatile, %d shifts. %s\n", loads, observable, shifts, error.message);
+        failures++;
+    }
+    if (module) ir_module_free(module);
+}
+
 static void check_function_emission(void) {
     const char source[] = "fn f64 $identity(f64 %value) dllexport {\n@entry:\n ret %value\n}\n";
     IrError error;
@@ -602,6 +640,7 @@ int main(int argc, char **argv) {
     check_elf_relocations(IR_TARGET_X86_32_LINUX);
     check_elf_relocations(IR_TARGET_X86_64_LINUX);
     check_coff_relocations();
+    check_load_reuse();
     check_function_emission();
     check_atomic_api();
     check_target_diagnostics();

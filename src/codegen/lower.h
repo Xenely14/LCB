@@ -74,7 +74,7 @@ typedef struct {
 
 typedef struct LowerOps {
     uint32_t (*value)(Lowering *, IrOperand, IrType);
-    void (*copy)(Lowering *, uint32_t, uint32_t);
+    int copy, fcopy;
     /* A zero input commits a phi temporary to its destination. */
     void (*move_phi)(Lowering *, IrOperand result, IrOperand input);
 
@@ -84,7 +84,7 @@ typedef struct LowerOps {
     uint32_t (*binary)(Lowering *, int opcode, int width, uint32_t left, MirOperand right);
     uint32_t (*bit_operation)(Lowering *, int, uint32_t, uint32_t);
     uint32_t (*select_count)(Lowering *, uint32_t, uint32_t, uint32_t);
-    int jump, branch; /* branch uses condition flags on x86 and AArch64. */
+    int lea, jump, branch; /* branch uses condition flags on x86 and AArch64. */
     int add, sub, mul, bit_and, bit_or, bit_xor, shl, shr, sar;
 
     WideReg (*widen)(Lowering *, const IrInstruction *, bool);
@@ -141,6 +141,10 @@ static inline void lower_phi_inputs(Lowering *lowering, uint32_t from) {
 }
 uint32_t lower_popcount(Lowering *lowering, uint32_t value, int width);
 uint32_t lower_bits(Lowering *lowering, IrType type);
+static inline int lower_width(Lowering *lowering, IrType type) {
+    return lower_bits(lowering, type) <= 32 ? 4 : 8;
+}
+void lower_copy(Lowering *lowering, uint32_t destination, uint32_t source);
 uint32_t lower_extended(Lowering *lowering, IrOperand operand, IrType type, bool sign);
 void lower_reg_float(Lowering *lowering, const IrInstruction *instruction, int opcode);
 void lower_float_flags(Lowering *lowering, const IrInstruction *instruction, int opcode);
@@ -150,7 +154,9 @@ static inline bool lower_reverse_float(int opcode) {
 typedef void (*DynamicAlloca)(Lowering *, uint32_t result, uint32_t size, uint64_t align);
 /* Return the frame slot for a fixed allocation, zero otherwise. */
 int64_t lower_alloca(Lowering *lowering, const IrInstruction *instruction, bool in_entry,
-                     int lea, DynamicAlloca allocate);
+                     DynamicAlloca allocate);
+uint32_t lower_frame_address(Lowering *lowering, int64_t slot);
+uint32_t lower_struct_address(Lowering *lowering, IrType type);
 void lower_memory_arguments(Lowering *lowering, const IrInstruction *instruction, uint32_t arguments[3]);
 
 void lower_jump(Lowering *lowering, int64_t target);
@@ -165,7 +171,7 @@ bool lower_comparison_branch(Lowering *lowering, uint32_t block, const IrInstruc
 
 static inline void set_result(Lowering *lowering, const IrInstruction *instruction, uint32_t value) {
     if (instruction->result)
-        lowering->ops->copy(lowering, lowering->local_registers[instruction->result], value);
+        lower_copy(lowering, lowering->local_registers[instruction->result], value);
 }
 
 static inline bool lower_scalar_comparison(const Lowering *lowering, const IrInstruction *instruction) {
@@ -206,7 +212,7 @@ static inline MirInstruction *lower_emit(Lowering *lowering, int opcode, int wid
 static inline uint32_t lower_two_address(Lowering *lowering, int opcode, int width,
                                          uint32_t left, MirOperand right) {
     uint32_t result = lower_new_reg(lowering, MIR_INT);
-    lowering->ops->copy(lowering, result, left);
+    lower_copy(lowering, result, left);
     lower_emit(lowering, opcode, width, mir_reg(result), right);
     return result;
 }

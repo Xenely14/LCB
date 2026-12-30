@@ -77,6 +77,7 @@ typedef struct {
     uint64_t variadic_save_size;
     bool has_inline_asm;
     bool needs_call_alignment; /* i386 also aligns frames that have calls but no locals. */
+    uint16_t jump;
 } MirFunction;
 
 typedef struct {

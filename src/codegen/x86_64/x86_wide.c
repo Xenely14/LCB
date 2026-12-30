@@ -16,13 +16,13 @@ static WideReg wide_add_sub(Lowering *lowering, bool is_add, WideReg a, WideReg 
 static uint32_t shift_word(Lowering *lowering, int opcode, uint32_t word, uint32_t adjacent,
                            MirOperand count) {
     if (count.kind == MIR_REG) {
-        x86_copy(lowering, RCX, count.reg);
+        lower_copy(lowering, RCX, count.reg);
         count = mir_reg(RCX);
     }
     if (adjacent == MIR_NO_REG) return lower_two_address(lowering, opcode, 8, word, count);
     uint32_t result = lower_new_reg(lowering, MIR_INT);
-    x86_copy(lowering, result, word);
-    x86_copy(lowering, RDX, adjacent);
+    lower_copy(lowering, result, word);
+    lower_copy(lowering, RDX, adjacent);
     int shift = opcode == X86_SHL ? X86_SHLD : X86_SHRD;
     lower_emit(lowering, shift, 8, mir_reg(result), count)->implicit_uses = BIT(RDX);
     return result;
@@ -32,7 +32,7 @@ static uint32_t shift_word(Lowering *lowering, int opcode, uint32_t word, uint32
 
 static void lower_divide(Lowering *lowering, const IrInstruction *instruction, Division outputs) {
     bool is_signed = outputs.is_signed;
-    int width = x86_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t dividend =
         x86_extended(lowering, instruction->first, instruction->type, is_signed, width);
     uint32_t divisor =
@@ -77,19 +77,19 @@ static WideDivision wide_divmod(Lowering *lowering, WideReg dividend, WideReg di
     lower_flag_branch(lowering, COND_E, one_word, prepare);
 
     lowering->block = one_word;
-    x86_copy(lowering, RAX, dividend.hi);
-    x86_copy(lowering, RDX, zero);
+    lower_copy(lowering, RAX, dividend.hi);
+    lower_copy(lowering, RDX, zero);
     x86_one_operand_math(lowering, X86_DIV, 8, divisor.lo, BIT(RAX) | BIT(RDX));
-    if (outputs.quotient) x86_copy(lowering, quotient.hi, RAX);
-    x86_copy(lowering, RAX, dividend.lo);
+    if (outputs.quotient) lower_copy(lowering, quotient.hi, RAX);
+    lower_copy(lowering, RAX, dividend.lo);
     x86_one_operand_math(lowering, X86_DIV, 8, divisor.lo, BIT(RAX) | BIT(RDX));
-    if (outputs.quotient) x86_copy(lowering, quotient.lo, RAX);
+    if (outputs.quotient) lower_copy(lowering, quotient.lo, RAX);
     if (outputs.remainder) wide_copy(lowering, remainder, (WideReg){RDX, zero});
     lower_jump(lowering, done);
 
     lowering->block = prepare;
-    x86_copy(lowering, quotient.lo, dividend.lo);
-    if (outputs.quotient) x86_copy(lowering, quotient.hi, zero);
+    lower_copy(lowering, quotient.lo, dividend.lo);
+    if (outputs.quotient) lower_copy(lowering, quotient.hi, zero);
     wide_copy(lowering, remainder, (WideReg){dividend.hi, zero});
     uint32_t rounds = x86_number(lowering, 64, 4);
     lower_jump(lowering, loop);
@@ -145,14 +145,14 @@ static WideReg widen_value(Lowering *lowering, const IrInstruction *instruction,
 /* ---------------- high products and overflow ---------------- */
 
 static uint32_t multiply_high(Lowering *lowering, uint32_t left, uint32_t right, bool sign, uint32_t *low) {
-    x86_copy(lowering, RAX, left);
+    lower_copy(lowering, RAX, left);
     x86_one_operand_math(lowering, sign ? X86_IMUL1 : X86_MUL1, 8, right, BIT(RAX));
     if (low) {
         *low = lower_new_reg(lowering, MIR_INT);
-        x86_copy(lowering, *low, RAX);
+        lower_copy(lowering, *low, RAX);
     }
     uint32_t high = lower_new_reg(lowering, MIR_INT);
-    x86_copy(lowering, high, RDX);
+    lower_copy(lowering, high, RDX);
     return high;
 }
 
@@ -161,8 +161,8 @@ static uint32_t word_constant(Lowering *lowering, uint64_t value) {
 }
 
 const LowerOps x86_ops = {
-    .jump = X86_JMP, .branch = X86_JCC,
-    .value = x86_value, .copy = x86_copy, .word = word_constant,
+    .lea = X86_LEA, .jump = X86_JMP, .branch = X86_JCC,
+    .value = x86_value, .copy = X86_COPY, .fcopy = X86_FCOPY, .word = word_constant,
     .extend_word = extend_word, .binary = lower_two_address,
     .bit_operation = x86_bit_operation_value, .select_count = select_count,
     .add = X86_ADD, .sub = X86_SUB, .mul = X86_IMUL, .bit_and = X86_AND, .bit_or = X86_OR, .bit_xor = X86_XOR,

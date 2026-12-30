@@ -6,12 +6,8 @@
 
 void x86_emit_call(Lowering *lowering, MirOperand target, uint64_t uses, const X86Abi *abi);
 uint32_t x86_flag_value(Lowering *lowering, int condition);
-void x86_copy(Lowering *lowering, uint32_t destination,
-              uint32_t source); /* by the class of the destination */
 
-uint32_t x86_bits(Lowering *lowering, IrType type); /* up to 64 */
 uint32_t x86_bit_operation_value(Lowering *lowering, int opcode, uint32_t value, uint32_t bits);
-int x86_width(Lowering *lowering, IrType type);     /* 4 or 8: the width to compute in */
 
 /* mul1/imul1/div/idiv: rdx:rax on input and output. */
 void x86_one_operand_math(Lowering *lowering, int opcode, int width, uint32_t operand,

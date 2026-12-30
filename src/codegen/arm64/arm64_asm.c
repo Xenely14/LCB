@@ -17,14 +17,8 @@ int arm64_asm_register(const char *name) {
     return number <= 31 ? number + (int)MIR_FIRST_FLOAT : -1;
 }
 
-static int operand_width(Lowering *lowering, IrType type) {
-    if (type == IR_F32) return 4;
-    if (type == IR_F64) return 8;
-    return arm64_width(lowering, type);
-}
-
 static void register_name(Lowering *lowering, Buffer *buffer, int reg, IrType type) {
-    int width = operand_width(lowering, type);
+    int width = lower_width(lowering, type);
     buffer_printf(buffer, "%c%d",
                  reg >= (int)MIR_FIRST_FLOAT ? (width == 4 ? 's' : 'd') : (width == 4 ? 'w' : 'x'),
                  reg >= (int)MIR_FIRST_FLOAT ? reg - (int)MIR_FIRST_FLOAT : reg);
@@ -33,9 +27,9 @@ static void register_name(Lowering *lowering, Buffer *buffer, int reg, IrType ty
 static void move(Lowering *lowering, uint32_t destination, uint32_t source, IrType type) {
     bool to_float = mir_class(lowering->machine, destination) == MIR_FLOAT;
     if (to_float == (mir_class(lowering->machine, source) == MIR_FLOAT))
-        arm64_copy(lowering, destination, source);
+        lower_copy(lowering, destination, source);
     else
-        lower_emit(lowering, ARM64_FMOV, operand_width(lowering, type), mir_reg(destination),
+        lower_emit(lowering, ARM64_FMOV, lower_width(lowering, type), mir_reg(destination),
                   mir_reg(source));
 }
 

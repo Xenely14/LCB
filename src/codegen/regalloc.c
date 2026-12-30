@@ -613,7 +613,7 @@ static void assign(const Allocator *allocator, uint32_t *reg) {
 static void assign_registers(Allocator *allocator) {
     MirFunction *function = allocator->function;
     uint64_t written = 0;
-    for (uint32_t block = 0; block < function->blocks.length; block++) {
+    for (uint32_t block = function->blocks.length; block-- > 0;) {
         MirBlock *body = &function->blocks.data[block];
         uint32_t kept = 0;
         for (uint32_t index = 0; index < body->instructions.length; index++) {
@@ -634,6 +634,14 @@ static void assign_registers(Allocator *allocator) {
             kept++;
         }
         body->instructions.length = kept;
+        /* Coalescing phi copies can leave a bare jump. Walking backwards
+         * bypasses a whole chain of forward jumps in one pass. */
+        MirInstruction *last = kept ? &body->instructions.data[kept - 1] : NULL;
+        if (last && last->opcode == function->jump) {
+            const MirBlock *to = &function->blocks.data[last->operands[0].immediate];
+            if (to->instructions.length == 1 && to->instructions.data[0].opcode == function->jump)
+                last->operands[0] = to->instructions.data[0].operands[0];
+        }
     }
     function->written = written;
 }

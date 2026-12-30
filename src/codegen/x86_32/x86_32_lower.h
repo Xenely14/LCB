@@ -13,13 +13,6 @@ MirInstruction *x86_32_emit0(Lowering *lowering, int opcode);
 
 uint32_t x86_32_new_reg(Lowering *lowering);
 uint32_t x86_32_flag_value(Lowering *lowering, int condition);
-void x86_32_copy(Lowering *lowering, uint32_t destination, uint32_t source);
-
-static inline void x86_32_set_result(Lowering *lowering, const IrInstruction *instruction, uint32_t value) {
-    if (instruction->result) x86_32_copy(lowering, lowering->local_registers[instruction->result], value);
-}
-
-uint32_t x86_32_bits(Lowering *lowering, IrType type); /* up to 32 */
 
 uint32_t x86_32_value(Lowering *lowering, IrOperand operand, IrType type);
 uint32_t x86_32_number(Lowering *lowering, uint32_t value);

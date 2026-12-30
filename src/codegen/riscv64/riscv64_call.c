@@ -223,39 +223,8 @@ static void load_place(Lowering *lowering, const Place *place, uint32_t address,
     }
 }
 
-/* A fresh frame slot big enough to hold a copy of this type's bytes,
- * rounded up to a whole number of 8-byte registers so store_place below
- * never writes past the allocation, even for a size that isn't itself a
- * multiple of 8. Returns the MIR_FRAME offset. */
-static int64_t frame_slot(Lowering *lowering, IrType type) {
-    TypeLayout layout = lowering->compiler->layouts[type];
-    return mir_slot(lowering->machine, layout.size ? round_up(layout.size, 8) : 8, layout.align);
-}
-
-/* A frame slot's address as a value: RISCV_LEA builds it through the same
- * t6-scratch mechanism an ordinary out-of-range load or store already
- * falls back on at print time (riscv64_emit.c), so this is not strictly
- * needed for correctness here the way aarch64's equivalent fix was -- it is
- * kept anyway so the structure chunks below can address through a register
- * plus RISCV_ADD, the same style every other address in this backend
- * already uses (see the file comment on riscv64.h), and so riscv64_load/
- * riscv64_store (which only ever take a register address) stay reusable
- * as-is. */
-static uint32_t frame_address(Lowering *lowering, int64_t slot) {
-    uint32_t address = lower_new_reg(lowering, MIR_INT);
-    lower_emit(lowering, RISCV_LEA, 8, mir_reg(address), mir_memory(MIR_FRAME, slot));
-    return address;
-}
-
-/* The reverse of load_place, into a frame slot of this file's own making
- * (see frame_slot and frame_address): each chunk's own recorded size, never
- * a blind 8 bytes for an integer chunk -- an FP-eligible pair's integer
- * leaf can be as narrow as 4 bytes at an offset the frame slot's own
- * rounding does not cover (a {f32, i32} pair is 8 bytes exactly, with the
- * i32 leaf at offset 4: writing it with a full 8-byte store would reach
- * 4 bytes past the allocation). The general flat path's own chunks, by
- * contrast, are always a whole register wide except possibly the last, so
- * this is exact there too, never a needless narrowing. */
+/* Store the recorded width. In {f32, i32} the integer at offset 4 has
+ * only four bytes left, even after rounding the frame slot up to eight. */
 static void store_place(Lowering *lowering, const Place *place, uint32_t address, const uint32_t *values) {
     uint32_t index;
     for (index = 0; index < place->count; index++) {
@@ -295,7 +264,7 @@ void riscv64_entry(Lowering *lowering) {
         is_indirect_aggregate(lowering, function->return_type)) {
         ints_used = 1; /* a0 reserved for the hidden pointer, ahead of any real parameter */
         lowering->result_pointer = lower_new_reg(lowering, MIR_INT);
-        riscv64_copy(lowering, lowering->result_pointer, A0);
+        lower_copy(lowering, lowering->result_pointer, A0);
     }
     /* env is a hidden pointer in its own register, outside the base integer
      * calling convention's argument registers: t2, confirmed against
@@ -306,7 +275,7 @@ void riscv64_entry(Lowering *lowering) {
      * that supplies it, exactly the same way an ordinary argument register
      * is read/written at fixed points while remaining otherwise allocatable
      * -- the same shape x86-64's own R10 already has here. */
-    if (function->environment) riscv64_copy(lowering, lowering->local_registers[function->environment], T2);
+    if (function->environment) lower_copy(lowering, lowering->local_registers[function->environment], T2);
     for (index = 0; index < function->parameters.length; index++) {
         const IrParameter *parameter = &function->parameters.data[index];
         bool is_float = ir_type_is_float(parameter->type);
@@ -320,7 +289,7 @@ void riscv64_entry(Lowering *lowering) {
             destination = lowering->local_registers[parameter->local];
             if (place.indirect) {
                 if (place.chunk[0].in_register) {
-                    riscv64_copy(lowering, destination, place.chunk[0].reg);
+                    lower_copy(lowering, destination, place.chunk[0].reg);
                 } else {
                     lower_emit(lowering, RISCV_LD, 8, mir_reg(destination),
                                 mir_memory(MIR_ARGUMENTS, (int64_t)stack_offset));
@@ -346,9 +315,9 @@ void riscv64_entry(Lowering *lowering) {
                 if (wide) {
                     wide_copy(lowering, wide_pair(destination), (WideReg){values[0], values[1]});
                 } else {
-                    address = frame_address(lowering, frame_slot(lowering, parameter->type));
+                    address = lower_struct_address(lowering, parameter->type);
                     store_place(lowering, &place, address, values);
-                    riscv64_copy(lowering, destination, address);
+                    lower_copy(lowering, destination, address);
                 }
             }
             continue;
@@ -356,18 +325,18 @@ void riscv64_entry(Lowering *lowering) {
         if (!parameter->local) continue;
         destination = lowering->local_registers[parameter->local];
         if (is_float && floats_used < RISCV_FLOAT_ARGS) {
-            riscv64_copy(lowering, destination, FA0 + floats_used++);
+            lower_copy(lowering, destination, FA0 + floats_used++);
         } else if (ints_used < RISCV_INT_ARGS) {
             uint32_t source = A0 + ints_used++;
             if (is_float) {
-                int width = riscv64_width(lowering, parameter->type);
+                int width = lower_width(lowering, parameter->type);
                 lower_emit(lowering, width == 4 ? RISCV_FMV_W_X : RISCV_FMV_D_X,
                             width, mir_reg(destination), mir_reg(source));
             } else {
-                riscv64_copy(lowering, destination, source);
+                lower_copy(lowering, destination, source);
             }
         } else {
-            int width = is_float ? riscv64_width(lowering, parameter->type) : 8;
+            int width = is_float ? lower_width(lowering, parameter->type) : 8;
             int opcode = is_float ? (width == 4 ? RISCV_FLW : RISCV_FLD) : RISCV_LD;
             lower_emit(lowering, opcode, width, mir_reg(destination),
                          mir_memory(MIR_ARGUMENTS, (int64_t)stack_offset));
@@ -456,7 +425,7 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
             continue;
         }
         as_float[index] = is_float && named;
-        widths[index] = (uint8_t)(is_float ? riscv64_width(lowering, argument->type) : 8);
+        widths[index] = (uint8_t)(is_float ? lower_width(lowering, argument->type) : 8);
         if (argument->valist) {
             uint32_t list = riscv64_address(lowering, argument->value);
             values[index].lo = riscv64_load(lowering, list, 8, MIR_INT);
@@ -516,7 +485,7 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
             Place place = place_aggregate(lowering, argument->type, named, &ints_used, &floats_used);
             if (place.indirect) {
                 if (place.chunk[0].in_register) {
-                    riscv64_copy(lowering, place.chunk[0].reg, values[index].lo);
+                    lower_copy(lowering, place.chunk[0].reg, values[index].lo);
                     used |= MIR_BIT(place.chunk[0].reg);
                 } else {
                     lower_emit(lowering, RISCV_SD, 8, mir_memory(RVSP, stack_offset), mir_reg(values[index].lo));
@@ -535,7 +504,7 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
                 for (chunk = 0; chunk < place.count; chunk++) {
                     if (place.chunk[chunk].in_register) {
                         uint32_t reg = place.chunk[chunk].reg;
-                        riscv64_copy(lowering, reg, chunk_values[chunk]);
+                        lower_copy(lowering, reg, chunk_values[chunk]);
                         used |= MIR_BIT(reg);
                     } else {
                         bool chunk_float = place.chunk[chunk].is_float;
@@ -551,7 +520,7 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
         }
         if (as_float[index] && floats_used < RISCV_FLOAT_ARGS) {
             uint32_t reg = FA0 + floats_used++;
-            riscv64_copy(lowering, reg, values[index].lo);
+            lower_copy(lowering, reg, values[index].lo);
             used |= MIR_BIT(reg);
         } else if (ints_used < RISCV_INT_ARGS) {
             uint32_t reg = A0 + ints_used++;
@@ -560,7 +529,7 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
                 lower_emit(lowering, width == 4 ? RISCV_FMV_X_W : RISCV_FMV_X_D,
                             width, mir_reg(reg), mir_reg(values[index].lo));
             } else {
-                riscv64_copy(lowering, reg, values[index].lo);
+                lower_copy(lowering, reg, values[index].lo);
             }
             used |= MIR_BIT(reg);
         } else {
@@ -571,11 +540,11 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
         }
     }
     if (result_pointer) {
-        riscv64_copy(lowering, A0, result_pointer);
+        lower_copy(lowering, A0, result_pointer);
         used |= MIR_BIT(A0);
     }
     if (instruction->second) { /* A null environment uses x0. */
-        riscv64_copy(lowering, T2, environment);
+        lower_copy(lowering, T2, environment);
         used |= MIR_BIT(T2);
     }
 
@@ -588,18 +557,17 @@ void riscv64_call(Lowering *lowering, const IrInstruction *instruction) {
         if (wide_integer_bits(lowering->compiler, instruction->type)) {
             set_wide_result(lowering, instruction, (WideReg){A0, A1});
         } else if (!result_is_aggregate) {
-            riscv64_copy(lowering, lowering->local_registers[instruction->result],
+            lower_copy(lowering, lowering->local_registers[instruction->result],
                         ir_type_is_float(instruction->type) ? FA0 : A0);
         } else if (result_indirect) {
-            riscv64_copy(lowering, lowering->local_registers[instruction->result], result_pointer);
+            lower_copy(lowering, lowering->local_registers[instruction->result], result_pointer);
         } else {
             uint32_t chunk_values[2], chunk, address;
-            int64_t slot = frame_slot(lowering, instruction->type);
             for (chunk = 0; chunk < result_place.count; chunk++)
                 chunk_values[chunk] = result_place.chunk[chunk].reg;
-            address = frame_address(lowering, slot);
+            address = lower_struct_address(lowering, instruction->type);
             store_place(lowering, &result_place, address, chunk_values);
-            riscv64_copy(lowering, lowering->local_registers[instruction->result], address);
+            lower_copy(lowering, lowering->local_registers[instruction->result], address);
         }
     }
 }
@@ -614,7 +582,7 @@ void riscv64_call_runtime(Lowering *lowering, const char *name, const uint32_t *
     target.symbol = name;
     target.relocation = MIR_DIRECT;
     for (index = 0; index < count; index++) {
-        riscv64_copy(lowering, A0 + index, arguments[index]);
+        lower_copy(lowering, A0 + index, arguments[index]);
         used |= MIR_BIT(A0 + index);
     }
     emit_call(lowering, target, used);
@@ -648,14 +616,14 @@ void riscv64_return(Lowering *lowering, const IrInstruction *instruction) {
                  * the hidden pointer on return (confirmed under
                  * qemu-riscv64: riscv64-gcc explicitly saves and restores
                  * a0 around any call that would otherwise clobber it). */
-                riscv64_copy(lowering, A0, lowering->result_pointer);
+                lower_copy(lowering, A0, lowering->result_pointer);
                 used = MIR_BIT(A0);
             } else {
                 uint32_t chunk_values[2], chunk;
                 load_place(lowering, &place, source, chunk_values);
                 for (chunk = 0; chunk < place.count; chunk++) {
                     uint32_t reg = place.chunk[chunk].reg;
-                    riscv64_copy(lowering, reg, chunk_values[chunk]);
+                    lower_copy(lowering, reg, chunk_values[chunk]);
                     used |= MIR_BIT(reg);
                 }
             }
@@ -681,7 +649,7 @@ void riscv64_return(Lowering *lowering, const IrInstruction *instruction) {
                                 ? lower_extended(lowering, instruction->first, type, is_signed)
                                 : riscv64_value(lowering, instruction->first, type);
             uint32_t result_register = is_float ? FA0 : A0;
-            riscv64_copy(lowering, result_register, value);
+            lower_copy(lowering, result_register, value);
             used = MIR_BIT(result_register);
         }
     }
@@ -691,12 +659,6 @@ void riscv64_return(Lowering *lowering, const IrInstruction *instruction) {
 
 /* ---------------- variadic ---------------- */
 
-static bool in_variadic(Lowering *lowering) {
-    if (lowering->function->flags & IR_FUNCTION_VARIADIC) return true;
-    compile_error(lowering->compiler, lowering->line, "vastart outside a variadic function");
-    return false;
-}
-
 /* A va_list is nothing but a pointer here (see the file comment on
  * riscv64_lower.h and riscv64_emit.c's prologue): the address of the next
  * unread argument. Start at the saved registers when available, or just
@@ -704,7 +666,6 @@ static bool in_variadic(Lowering *lowering) {
 void riscv64_vastart(Lowering *lowering, const IrInstruction *instruction) {
     MirOperand list = mir_memory(riscv64_address(lowering, instruction->first), 0);
     uint32_t first;
-    if (!in_variadic(lowering)) return;
     first = lower_new_reg(lowering, MIR_INT);
     lower_emit(lowering, RISCV_LEA, 8, mir_reg(first),
                 mir_memory(MIR_ARGUMENTS, lowering->first_variadic_argument));
@@ -747,7 +708,7 @@ void riscv64_vaarg(Lowering *lowering, const IrInstruction *instruction) {
 
     if (aggregate(lowering, type)) {
         if (indirect) address = riscv64_load(lowering, address, 8, MIR_INT);
-        riscv64_copy(lowering, result_register, address);
+        lower_copy(lowering, result_register, address);
     } else if (wide_integer_bits(lowering->compiler, type)) {
         WideReg value;
         value.lo = riscv64_load(lowering, address, 8, MIR_INT);
@@ -768,6 +729,6 @@ void riscv64_vaarg(Lowering *lowering, const IrInstruction *instruction) {
          * sign- or zero-extended to the full register by whoever placed it,
          * and only a full-width load reproduces those bits unambiguously
          * either way. */
-        riscv64_copy(lowering, result_register, riscv64_load(lowering, address, 8, MIR_INT));
+        lower_copy(lowering, result_register, riscv64_load(lowering, address, 8, MIR_INT));
     }
 }

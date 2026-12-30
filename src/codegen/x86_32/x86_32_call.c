@@ -166,7 +166,7 @@ void x86_32_entry(Lowering *lowering) {
 
     lowering->x86.abi32 = calling_abi(function->calling_convention, function->flags & IR_FUNCTION_VARIADIC);
     if (function->environment)
-        x86_32_copy(lowering, lowering->local_registers[function->environment],
+        lower_copy(lowering, lowering->local_registers[function->environment],
                     environment_register(lowering->x86.abi32));
     if (!supported_type(lowering, result_type, lowering->x86.abi32)) return;
     if (wide_integer_bits(lowering->compiler, result_type) > 64 ||
@@ -222,7 +222,7 @@ void x86_32_entry(Lowering *lowering) {
         if (!parameter->local) continue;
         destination = lowering->local_registers[parameter->local];
         if (source.kind == MIR_REG)
-            x86_32_copy(lowering, destination, source.reg);
+            lower_copy(lowering, destination, source.reg);
         else
             x86_32_emit(lowering, X86_32_MOV, mir_reg(destination), source);
         if (wide_bits > 64)
@@ -380,16 +380,16 @@ void x86_32_call(Lowering *lowering, const IrInstruction *instruction) {
         }
     for (index = 0; index < instruction->count; index++)
         if (arguments[index].reg) {
-            x86_32_copy(lowering, arguments[index].reg, arguments[index].value);
+            lower_copy(lowering, arguments[index].reg, arguments[index].value);
             used_mask |= BIT(arguments[index].reg);
         }
     if (register_result) {
-        x86_32_copy(lowering, ECX, result_pointer);
+        lower_copy(lowering, ECX, result_pointer);
         used_mask |= BIT(ECX);
     }
     if (environment) {
         uint32_t reg = environment_register(abi);
-        x86_32_copy(lowering, reg, environment);
+        lower_copy(lowering, reg, environment);
         used_mask |= BIT(reg);
     }
 
@@ -419,7 +419,7 @@ void x86_32_call(Lowering *lowering, const IrInstruction *instruction) {
         else
             x86_32_set_pair(lowering, instruction->result, EAX, EDX);
     } else {
-        x86_32_copy(lowering, lowering->local_registers[instruction->result], EAX);
+        lower_copy(lowering, lowering->local_registers[instruction->result], EAX);
     }
 }
 
@@ -443,7 +443,7 @@ void x86_32_return(Lowering *lowering, const IrInstruction *instruction) {
                 MirOperand source = x86_32_address(lowering, instruction->first);
                 x86_32_copy_memory(lowering, destination, source, lowering->compiler->layouts[type].size);
             }
-            x86_32_copy(lowering, EAX, lowering->result_pointer);
+            lower_copy(lowering, EAX, lowering->result_pointer);
             used = BIT(EAX);
         } else if (float_bits) {
             MirOperand source = ir_type_is_float(type) ? x86_32_float_address(lowering, instruction->first, type)
@@ -462,11 +462,11 @@ void x86_32_return(Lowering *lowering, const IrInstruction *instruction) {
         } else {
             if (wide_bits) {
                 WordRegs value = pair_value(lowering, instruction->first, wide_bits);
-                x86_32_copy(lowering, EAX, value.word[0]);
-                x86_32_copy(lowering, EDX, value.word[1]);
+                lower_copy(lowering, EAX, value.word[0]);
+                lower_copy(lowering, EDX, value.word[1]);
                 used = BIT(EAX) | BIT(EDX);
             } else {
-                x86_32_copy(lowering, EAX, x86_32_value(lowering, instruction->first, type));
+                lower_copy(lowering, EAX, x86_32_value(lowering, instruction->first, type));
                 used = BIT(EAX);
             }
         }

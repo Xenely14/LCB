@@ -55,6 +55,7 @@ static void fallthrough(MirBlock *block, uint32_t next, int jump, int branch) {
 }
 
 void mir_link_blocks(MirFunction *function, const uint32_t *block_starts, int jump, int branch) {
+    function->jump = (uint16_t)jump;
     for (uint32_t index = 0; index < function->blocks.length; index++) {
         MirBlock *block = &function->blocks.data[index];
         for (uint32_t position = 0; position < block->instructions.length; position++) {

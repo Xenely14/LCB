@@ -3,7 +3,7 @@
 
 static void lower_divide(Lowering *lowering, const IrInstruction *instruction, Division outputs) {
     bool is_signed = outputs.is_signed;
-    int width = riscv64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t dividend = lower_extended(lowering, instruction->first, instruction->type, is_signed);
     uint32_t divisor = lower_extended(lowering, instruction->second, instruction->type, is_signed);
     int divide = width == 8 ? (is_signed ? RISCV_DIV : RISCV_DIVU)
@@ -100,8 +100,8 @@ static uint32_t multiply_high(Lowering *lowering, uint32_t left, uint32_t right,
 }
 
 const LowerOps riscv64_ops = {
-    .jump = RISCV_J, .branch = RISCV_BRANCH,
-    .value = riscv64_value, .copy = riscv64_copy, .word = riscv64_number,
+    .lea = RISCV_LEA, .jump = RISCV_J, .branch = RISCV_BRANCH,
+    .value = riscv64_value, .copy = RISCV_COPY, .fcopy = RISCV_FCOPY, .word = riscv64_number,
     .extend_word = riscv64_extend_reg, .binary = lower_binary_operand,
     .bit_operation = riscv64_bit_operation_value, .select_count = select_count,
     .add = RISCV_ADD, .mul = RISCV_MUL, .bit_and = RISCV_AND, .bit_or = RISCV_OR, .bit_xor = RISCV_XOR,

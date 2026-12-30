@@ -1,4 +1,6 @@
 /* Control flow of a function: reachability, predecessors and dominators. */
+#include <string.h>
+
 #include "optimize.h"
 
 #define UNSET UINT32_MAX
@@ -40,6 +42,8 @@ static void order_blocks(Cfg *cfg, const IrFunction *function, Arena *arena) {
     }
     cfg->order += free_place;
     cfg->order_length = count - free_place;
+    cfg->position = next;
+    for (uint32_t i = 0; i < cfg->order_length; i++) cfg->position[cfg->order[i]] = i;
     cfg->live = visited;
 }
 
@@ -80,28 +84,10 @@ void cfg_dominators(Cfg *cfg, uint32_t block_count, Arena *arena) {
 
 void cfg_build(Cfg *cfg, const IrFunction *function, Arena *arena) {
     order_blocks(cfg, function, arena);
-    cfg->position = arena_alloc(arena, (size_t)function->blocks.length * sizeof *cfg->position);
-    for (uint32_t index = 0; index < cfg->order_length; index++) cfg->position[cfg->order[index]] = index;
     IrPredecessors inputs = ir_predecessors(arena, function, cfg->order, cfg->order_length);
     cfg->first = inputs.first;
     cfg->predecessors = inputs.list;
     cfg->tree = NULL;
-}
-
-void cfg_remove_blocks(IrFunction *function, const uint8_t *keep, const uint32_t *owner, Arena *arena) {
-    uint32_t index, kept = 0;
-    uint32_t *new_index =
-        arena_alloc(arena, (size_t)function->blocks.length * sizeof *new_index);
-    for (index = 0; index < function->blocks.length; index++) {
-        if (!keep[index]) continue;
-        new_index[index] = kept;
-        function->blocks.data[kept++] = function->blocks.data[index];
-    }
-    if (owner)
-        for (index = 0; index < function->blocks.length; index++)
-            if (!keep[index]) new_index[index] = new_index[owner[index]];
-    function->blocks.length = kept;
-    ir_renumber_blocks(function, new_index);
 }
 
 /* An existing edge can only disappear if its source becomes unreachable
@@ -143,8 +129,18 @@ void cfg_clean(IrFunction *function, Arena *arena) {
     if (function->blocks.length == 1) return;
     Cfg cfg;
     order_blocks(&cfg, function, arena);
-    for (uint32_t index = 0; index < cfg.order_length; index++)
+    bool moved = cfg.order_length != function->blocks.length;
+    for (uint32_t index = 0; index < cfg.order_length; index++) {
         trim_inputs(&cfg, function, cfg.order[index]);
-    if (cfg.order_length != function->blocks.length)
-        cfg_remove_blocks(function, cfg.live, NULL, arena);
+        moved |= cfg.order[index] != index;
+    }
+    if (!moved) return;
+    /* Keep related branches adjacent even when their blocks were created
+     * far apart. The reachability walk has already computed this order. */
+    size_t bytes = (size_t)cfg.order_length * sizeof(IrBlock);
+    IrBlock *sorted = arena_alloc(arena, bytes);
+    for (uint32_t i = 0; i < cfg.order_length; i++) sorted[i] = function->blocks.data[cfg.order[i]];
+    memcpy(function->blocks.data, sorted, bytes);
+    function->blocks.length = cfg.order_length;
+    ir_renumber_blocks(function, cfg.position);
 }

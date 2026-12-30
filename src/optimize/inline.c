@@ -8,8 +8,8 @@
 
 #include "optimize.h"
 
-/* Above this size only explicit inline and single-call locals qualify. */
-#define INLINE_SIZE_LIMIT 24
+/* Keep large single-use bodies out of the caller's register allocation. */
+enum { INLINE_SIZE_LIMIT = 24, INLINE_ONCE_LIMIT = 256 };
 
 typedef struct {
     uint32_t calls;       /* direct calls in the original module */
@@ -151,12 +151,12 @@ static void summarize_function(CallGraph *graph, uint32_t symbol_index, IrError 
                 const IrSymbol *reference = ir_symbol_operand(graph->module, *operand);
                 if (reference) graph->info[reference - graph->module->symbols.data].expand = true;
             }
-            info->size = size > INLINE_SIZE_LIMIT ? INLINE_SIZE_LIMIT + 1 : (uint32_t)size;
+            info->size = size > INLINE_ONCE_LIMIT ? INLINE_ONCE_LIMIT + 1 : (uint32_t)size;
         }
     }
     info->eligible = !blocked && !(function->flags & IR_FUNCTION_NOINLINE) &&
                      ((function->flags & IR_FUNCTION_INLINE) || info->size <= INLINE_SIZE_LIMIT ||
-                      (!ir_symbol_exported(symbol) && info->calls == 1));
+                      (info->size <= INLINE_ONCE_LIMIT && !ir_symbol_exported(symbol) && info->calls == 1));
 }
 
 /* ---------------- copying a callee's body into a call site ---------------- */

@@ -21,7 +21,7 @@ void wide_move_phi(Lowering *lowering, IrOperand result, IrOperand input) {
     if (wide_integer_bits(lowering->compiler, type))
         wide_copy(lowering, wide_pair(dest), input ? wide_value(lowering, input) : wide_pair(temp));
     else
-        lowering->ops->copy(lowering, dest, input ? lowering->ops->value(lowering, input, type) : temp);
+        lower_copy(lowering, dest, input ? lowering->ops->value(lowering, input, type) : temp);
 }
 
 WideReg wide_bitwise(Lowering *lowering, int opcode, WideReg left, WideReg right) {
@@ -43,8 +43,8 @@ WideReg wide_value(Lowering *lowering, IrOperand operand) {
 }
 
 void wide_copy(Lowering *lowering, WideReg destination, WideReg source) {
-    lowering->ops->copy(lowering, destination.lo, source.lo);
-    lowering->ops->copy(lowering, destination.hi, source.hi);
+    lower_copy(lowering, destination.lo, source.lo);
+    lower_copy(lowering, destination.hi, source.hi);
 }
 
 void set_wide_result(Lowering *lowering, const IrInstruction *instruction, WideReg value) {
@@ -65,7 +65,7 @@ static bool convert(Lowering *lowering, const IrInstruction *instruction, uint32
         value = wide_value(lowering, instruction->first);
         if (!to) {
             if (instruction->result)
-                ops->copy(lowering, lowering->local_registers[instruction->result], value.lo);
+                lower_copy(lowering, lowering->local_registers[instruction->result], value.lo);
             return true;
         }
         value = extend_wide(lowering, value, to < bits ? to : bits, sign);
@@ -220,31 +220,31 @@ WideDivision wide_divide_words(Lowering *lowering, WideReg dividend, WideReg div
     uint32_t done = lower_new_block(lowering);
     uint32_t zero = ops->word(lowering, 0);
     WideReg quotient = wide_temp(lowering), remainder = wide_temp(lowering);
-    if (outputs.quotient) ops->copy(lowering, quotient.hi, zero);
-    ops->copy(lowering, remainder.lo, dividend.hi);
+    if (outputs.quotient) lower_copy(lowering, quotient.hi, zero);
+    lower_copy(lowering, remainder.lo, dividend.hi);
     ops->branch_zero(lowering, divisor.hi, single, prepare);
 
     lowering->block = single;
     uint32_t high = wide_binary_reg(lowering, ops->udiv, dividend.hi, divisor.lo);
     uint32_t carry = word_remainder(lowering, dividend.hi, divisor.lo, high);
-    if (outputs.quotient) ops->copy(lowering, quotient.hi, high);
-    ops->copy(lowering, remainder.lo, carry);
+    if (outputs.quotient) lower_copy(lowering, quotient.hi, high);
+    lower_copy(lowering, remainder.lo, carry);
     ops->branch_zero(lowering, carry, direct, prepare);
 
     lowering->block = direct;
     uint32_t low = wide_binary_reg(lowering, ops->udiv, dividend.lo, divisor.lo);
-    if (outputs.quotient) ops->copy(lowering, quotient.lo, low);
+    if (outputs.quotient) lower_copy(lowering, quotient.lo, low);
     if (outputs.remainder) {
-        ops->copy(lowering, remainder.lo, word_remainder(lowering, dividend.lo, divisor.lo, low));
-        ops->copy(lowering, remainder.hi, zero);
+        lower_copy(lowering, remainder.lo, word_remainder(lowering, dividend.lo, divisor.lo, low));
+        lower_copy(lowering, remainder.hi, zero);
     }
     lower_jump(lowering, done);
 
     /* The initial remainder is smaller than the divisor on both paths.
      * Each round replaces one dividend bit with a quotient bit. */
     lowering->block = prepare;
-    ops->copy(lowering, quotient.lo, dividend.lo);
-    ops->copy(lowering, remainder.hi, zero);
+    lower_copy(lowering, quotient.lo, dividend.lo);
+    lower_copy(lowering, remainder.hi, zero);
     uint32_t rounds = ops->word(lowering, 64);
     uint32_t one = ops->word(lowering, 1);
     lower_jump(lowering, loop);
@@ -258,8 +258,8 @@ WideDivision wide_divide_words(Lowering *lowering, WideReg dividend, WideReg div
                                    : ops->order(lowering, IR_OP_UGE, next, divisor);
     wide_copy(lowering, remainder, ops->select_bit(lowering, bit, 1, reduced, next));
     uint32_t shifted = wide_immediate(lowering, ops->shl, quotient.lo, 1);
-    ops->copy(lowering, quotient.lo, wide_binary_reg(lowering, ops->bit_or, shifted, bit));
-    ops->copy(lowering, rounds, wide_binary_reg(lowering, ops->sub, rounds, one));
+    lower_copy(lowering, quotient.lo, wide_binary_reg(lowering, ops->bit_or, shifted, bit));
+    lower_copy(lowering, rounds, wide_binary_reg(lowering, ops->sub, rounds, one));
     ops->branch_zero(lowering, rounds, done, loop);
     lowering->block = done;
     return (WideDivision){quotient, remainder};
@@ -432,7 +432,7 @@ static void compare(Lowering *lowering, const IrInstruction *instruction, uint32
     } else {
         flag = ops->order(lowering, opcode, left, right);
     }
-    ops->copy(lowering, lowering->local_registers[instruction->result], flag);
+    lower_copy(lowering, lowering->local_registers[instruction->result], flag);
 }
 
 /* Test a range modulo the declared bit width, including ranges that wrap. */

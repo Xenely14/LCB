@@ -42,6 +42,11 @@ void *arena_alloc(Arena *arena, size_t size) {
     return pointer;
 }
 
+void *arena_array(Arena *arena, size_t count, size_t element_size) {
+    if (count && element_size > SIZE_MAX / count) check_allocation(NULL);
+    return count ? arena_alloc(arena, count * element_size) : NULL;
+}
+
 /* Makes room for one more element. The old copy stays in the arena:
  * capacity doubles, so the waste is at most twofold. */
 void *arena_grow(Arena *arena, void *data, uint32_t length, uint32_t *capacity,
@@ -50,8 +55,8 @@ void *arena_grow(Arena *arena, void *data, uint32_t length, uint32_t *capacity,
     void *grown;
     if (length < *capacity) return data;
     new_capacity = *capacity ? *capacity * 2 : VECTOR_INITIAL_CAPACITY;
-    if (new_capacity <= *capacity || element_size > SIZE_MAX / new_capacity) check_allocation(NULL);
-    grown = arena_alloc(arena, (size_t)new_capacity * element_size);
+    if (new_capacity <= *capacity) check_allocation(NULL);
+    grown = arena_array(arena, new_capacity, element_size);
     if (length) memcpy(grown, data, (size_t)length * element_size);
     *capacity = new_capacity;
     return grown;

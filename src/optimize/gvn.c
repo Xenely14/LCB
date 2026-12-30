@@ -3,9 +3,9 @@
  * constants by value because each occurrence can have its own pool slot.
  *
  * Reusing a division or remainder is safe since it already ran on this
- * path. A store can invalidate a load, a call can move a green thread to
- * a different OS thread (tlsaddr), and each alloca has its own identity.
- * Exclude all three from the table. */
+ * path. Ordinary loads share a value until a side effect or control-flow
+ * join. Keep tlsaddr and alloca out: a call can change the OS thread and
+ * every allocation has its own identity. */
 #include "optimize.h"
 
 typedef struct {
@@ -18,11 +18,12 @@ typedef struct {
     Map constants[IR_CONSTANT_COUNT]; /* literal bytes -> first operand with that value */
     Map table;                        /* expression -> available local */
     VECTOR(MapSlot) undo;
+    uint32_t memory, next_memory;
     bool changed;
 } Gvn;
 
 /* On exit undo everything since this block's mark. */
-typedef struct { uint32_t next_child, mark; } Frame;
+typedef struct { uint32_t next_child, mark, memory; } Frame;
 
 /* Equal constants may refer to different pool slots. Use the first slot as
  * their identity, preserving floating-point bits and embedded string NULs. */
@@ -61,8 +62,9 @@ static MapSlot *expression(Gvn *gvn, const IrInstruction *instruction) {
         first = second;
         second = swap;
     }
-    uint32_t key[] = {instruction->opcode, instruction->type, instruction->extra,
-                      first, second, value_number(gvn, instruction->third)};
+    /* Loads have no third operand. Reuse its key word for the memory version. */
+    uint32_t third = instruction->opcode == IR_OP_LOAD ? gvn->memory : value_number(gvn, instruction->third);
+    uint32_t key[] = {instruction->opcode, instruction->type, instruction->extra, first, second, third};
     return map_intern(gvn->arena, &gvn->table, key, sizeof key);
 }
 
@@ -111,23 +113,36 @@ static uint32_t process_block(Gvn *gvn, uint32_t block) {
     IrBlock *body = &gvn->function->blocks.data[block];
     uint32_t mark = gvn->undo.length, index, operand_index;
     IrOperand *operand;
+    const IrInstruction *store = NULL;
 
     for (index = 0; index < body->instructions.length; index++) {
         IrInstruction *instruction = &body->instructions.data[index];
-        MapSlot *slot;
         if (instruction->opcode == IR_OP_PHI) {
             try_phi_redundancy(gvn, block, instruction);
             continue;
         }
-        if (!ir_is_pure(instruction->opcode)) continue;
+        if (ir_is_terminator(instruction->opcode)) break;
+        if (!ir_is_pure(instruction->opcode) &&
+            (instruction->opcode != IR_OP_LOAD || (instruction->flags & IR_FLAG_VOLATILE))) {
+            gvn->memory = ++gvn->next_memory;
+            bool plain = instruction->opcode == IR_OP_STORE && !(instruction->flags & IR_FLAG_VOLATILE);
+            store = plain && !ir_is_constant(instruction->first) ? instruction : NULL;
+            continue;
+        }
         for (operand_index = 0;
              (operand = ir_operand(gvn->function, instruction, operand_index)) != NULL;
              operand_index++)
             *operand = ir_resolve(gvn->replacements, *operand);
         if (!instruction->result) continue;
-        slot = expression(gvn, instruction);
-        if (slot->value && slot->value != instruction->result) {
-            gvn->replacements[instruction->result] = slot->value;
+        /* Forward only locals at the exact same address and type. A symbol
+         * constant in place of a local could turn an indirect call into a direct one. */
+        MapSlot *slot = expression(gvn, instruction);
+        IrOperand value = slot->value;
+        if (store && instruction->opcode == IR_OP_LOAD && instruction->type == store->type &&
+            instruction->first == ir_resolve(gvn->replacements, store->second))
+            value = ir_resolve(gvn->replacements, store->first);
+        if (value && value != instruction->result) {
+            gvn->replacements[instruction->result] = value;
             instruction->opcode = IR_OP_REMOVED;
             gvn->changed = true;
         } else {
@@ -150,12 +165,18 @@ static void walk_children(Gvn *gvn) {
     /* Entry (block zero) has already run and cannot contain a phi. */
     stack = arena_alloc(arena, (size_t)function->blocks.length * sizeof *stack);
     stack[0].next_child = cfg.tree[0].child;
+    stack[0].memory = gvn->memory;
     while (top) {
         Frame *frame = &stack[top - 1];
         uint32_t child = frame->next_child;
         if (child) {
             frame->next_child = cfg.tree[child].sibling;
-            stack[top++] = (Frame){cfg.tree[child].child, process_block(gvn, child)};
+            /* With one incoming edge, the dominator is the predecessor.
+             * Joins (including loop headers) may have intervening stores. */
+            gvn->memory = cfg.first[child + 1] - cfg.first[child] == 1
+                              ? frame->memory : ++gvn->next_memory;
+            uint32_t mark = process_block(gvn, child);
+            stack[top++] = (Frame){cfg.tree[child].child, mark, gvn->memory};
         } else {
             forget_to(gvn, frame->mark);
             top--;

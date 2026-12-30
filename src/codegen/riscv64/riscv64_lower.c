@@ -3,18 +3,6 @@
 
 /* ---------------- instructions and registers ---------------- */
 
-void riscv64_copy(Lowering *lowering, uint32_t destination, uint32_t source) {
-    int reg_class = mir_class(lowering->machine, destination);
-    lower_emit(lowering, reg_class == MIR_FLOAT ? RISCV_FCOPY : RISCV_COPY, 8,
-                 mir_reg(destination), mir_reg(source));
-}
-
-int riscv64_width(Lowering *lowering, IrType type) {
-    if (type == IR_F32) return 4; /* lower_bits does not distinguish f32 from f64 (see above) */
-    if (type == IR_F64) return 8;
-    return lower_bits(lowering, type) <= 32 ? 4 : 8;
-}
-
 uint32_t riscv64_number(Lowering *lowering, uint64_t value) {
     if (!value) return ZERO;
     uint32_t reg = lower_new_reg(lowering, MIR_INT);
@@ -143,8 +131,8 @@ static void allocate_dynamic(Lowering *lowering, uint32_t result, uint32_t size,
     uint32_t address = lower_binary_reg(lowering, RISCV_SUB, 8, RVSP, size);
     lower_emit(lowering, RISCV_AND, 8, mir_reg(address),
                  mir_reg(riscv64_number(lowering, 0 - align)));
-    riscv64_copy(lowering, RVSP, address);
-    riscv64_copy(lowering, result, address);
+    lower_copy(lowering, RVSP, address);
+    lower_copy(lowering, result, address);
 }
 
 static void lower_memory_block(Lowering *lowering, const IrInstruction *instruction) {
@@ -221,7 +209,7 @@ static void lower_compare(Lowering *lowering, const IrInstruction *instruction) 
         uint32_t left = riscv64_value(lowering, instruction->first, type);
         uint32_t right = riscv64_value(lowering, instruction->second, type);
         set_result(lowering, instruction, riscv64_float_compare(lowering, opcode,
-                                                                riscv64_width(lowering, type), left, right));
+                                                                lower_width(lowering, type), left, right));
         return;
     }
     bool equality = opcode == IR_OP_EQ || opcode == IR_OP_NE;
@@ -253,11 +241,11 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction) {
     riscv64_branch(lowering, condition, RISCV_BNEZ, (int64_t)true_block, (int64_t)false_block);
 
     lowering->block = true_block;
-    riscv64_copy(lowering, result, riscv64_value(lowering, instruction->second, instruction->type));
+    lower_copy(lowering, result, riscv64_value(lowering, instruction->second, instruction->type));
     lower_jump(lowering, (int64_t)end_block);
 
     lowering->block = false_block;
-    riscv64_copy(lowering, result, riscv64_value(lowering, instruction->third, instruction->type));
+    lower_copy(lowering, result, riscv64_value(lowering, instruction->third, instruction->type));
     lower_jump(lowering, (int64_t)end_block);
 
     lowering->block = end_block;
@@ -267,7 +255,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction) {
 /* ---------------- arithmetic ---------------- */
 
 static void lower_binary(Lowering *lowering, const IrInstruction *instruction, int op64, int op32) {
-    int width = riscv64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     int opcode = width == 8 ? op64 : op32;
     uint32_t left = riscv64_value(lowering, instruction->first, instruction->type);
     uint64_t value;
@@ -314,7 +302,7 @@ static void lower_addsub_overflow(Lowering *lowering, const IrInstruction *instr
 
 static void lower_shift(Lowering *lowering, const IrInstruction *instruction, int op64, int op32,
                         bool is_signed) {
-    int width = riscv64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t shifted = lower_extended(lowering, instruction->first, instruction->type, is_signed);
     uint32_t bits = lower_bits(lowering, instruction->type);
     uint64_t amount;
@@ -416,32 +404,21 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
     case IR_OP_INTTOPTR: result = lower_extended(lowering, instruction->first, from, false); break;
     case IR_OP_TRUNC:
     case IR_OP_PTRTOINT: result = riscv64_value(lowering, instruction->first, from); break;
-    case IR_OP_BITCAST:
+    case IR_OP_BITCAST: {
+        bool single = from == IR_F32 || to == IR_F32;
+        int op = ir_type_is_float(from) ? (single ? RISCV_FMV_X_W : RISCV_FMV_X_D)
+                                        : (single ? RISCV_FMV_W_X : RISCV_FMV_D_X);
         operand = riscv64_value(lowering, instruction->first, from);
-        if (lower_class(from) == lower_class(to)) { /* same register file: nothing to do */
-            result = operand;
-            break;
-        }
         result = lower_new_reg(lowering, lower_class(to));
-        if (ir_type_is_float(from)) { /* fp -> gp: a real bit-reinterpreting move either way,
-                                       * never a riscv64_copy ("fmv.d"/"mv" only move within one
-                                       * register file: see riscv64.h and riscv64_copy). */
-            lower_emit(lowering, from == IR_F32 ? RISCV_FMV_X_W : RISCV_FMV_X_D,
-                         from == IR_F32 ? 4 : 8, mir_reg(result), mir_reg(operand));
-        } else {
-            lower_emit(lowering, to == IR_F32 ? RISCV_FMV_W_X : RISCV_FMV_D_X,
-                         to == IR_F32 ? 4 : 8, mir_reg(result), mir_reg(operand));
-        }
+        lower_emit(lowering, op, single ? 4 : 8, mir_reg(result), mir_reg(operand));
         break;
+    }
     case IR_OP_FPEXT:
-        operand = riscv64_value(lowering, instruction->first, from);
-        result = lower_new_reg(lowering, MIR_FLOAT);
-        lower_emit(lowering, RISCV_FCVT_D_S, 8, mir_reg(result), mir_reg(operand));
-        break;
     case IR_OP_FPTRUNC:
         operand = riscv64_value(lowering, instruction->first, from);
         result = lower_new_reg(lowering, MIR_FLOAT);
-        lower_emit(lowering, RISCV_FCVT_S_D, 4, mir_reg(result), mir_reg(operand));
+        lower_emit(lowering, to == IR_F64 ? RISCV_FCVT_D_S : RISCV_FCVT_S_D,
+                   to == IR_F64 ? 8 : 4, mir_reg(result), mir_reg(operand));
         break;
     case IR_OP_SITOFP:
     case IR_OP_UITOFP: {
@@ -576,28 +553,28 @@ static void lower_subword_atomic(Lowering *lowering, const IrInstruction *instru
         operand = lower_binary_reg(lowering, RISCV_XOR, 8, operand, expected);
         operand = lower_binary_reg(lowering, RISCV_AND, 8, operand, low_mask);
         operand = lower_binary_reg(lowering, RISCV_SLL, 8, operand, shift);
-        riscv64_copy(lowering, A4, expected);
+        lower_copy(lowering, A4, expected);
     }
-    riscv64_copy(lowering, A0, aligned);
-    riscv64_copy(lowering, A1, shift);
-    riscv64_copy(lowering, A2, low_mask);
-    riscv64_copy(lowering, A3, operand);
+    lower_copy(lowering, A0, aligned);
+    lower_copy(lowering, A1, shift);
+    lower_copy(lowering, A2, low_mask);
+    lower_copy(lowering, A3, operand);
     lower_jump(lowering, (int64_t)retry_block);
     lowering->block = retry_block;
 
     /* T0 holds the whole word, T1 the old field and T3 the modified bits. */
     lower_emit(lowering, RISCV_LR_W, 4, mir_reg(T0), location);
-    riscv64_copy(lowering, T1, T0);
+    lower_copy(lowering, T1, T0);
     lower_emit(lowering, RISCV_SRL, 8, mir_reg(T1), mir_reg(A1));
     lower_emit(lowering, RISCV_AND, 8, mir_reg(T1), mir_reg(A2));
     if (compare) {
-        riscv64_copy(lowering, T3, T1);
+        lower_copy(lowering, T3, T1);
         lower_emit(lowering, RISCV_XOR, 8, mir_reg(T3), mir_reg(A4));
         riscv64_branch(lowering, T3, RISCV_BNEZ, (int64_t)done_block, (int64_t)store_block);
         lowering->block = store_block;
         lower_emit(lowering, RISCV_XOR, 8, mir_reg(T0), mir_reg(A3));
     } else {
-        riscv64_copy(lowering, T3, alu_opcode < 0 ? A3 : T1);
+        lower_copy(lowering, T3, alu_opcode < 0 ? A3 : T1);
         if (alu_opcode >= 0) lower_emit(lowering, alu_opcode, 8, mir_reg(T3), mir_reg(A3));
         lower_emit(lowering, RISCV_XOR, 8, mir_reg(T3), mir_reg(T1));
         lower_emit(lowering, RISCV_AND, 8, mir_reg(T3), mir_reg(A2));
@@ -656,13 +633,13 @@ static void lower_cmpxchg(Lowering *lowering, const IrInstruction *instruction) 
     uint32_t expected = lower_extended(lowering, instruction->second, instruction->type, true);
     uint32_t desired = riscv64_value(lowering, instruction->third, instruction->type);
     MirOperand location = mir_memory(A0, 0);
-    riscv64_copy(lowering, A0, address);
-    riscv64_copy(lowering, A1, expected);
-    riscv64_copy(lowering, A2, desired);
+    lower_copy(lowering, A0, address);
+    lower_copy(lowering, A1, expected);
+    lower_copy(lowering, A2, desired);
     lower_jump(lowering, (int64_t)retry_block);
     lowering->block = retry_block;
     lower_emit(lowering, size == 8 ? RISCV_LR_D : RISCV_LR_W, (int)size, mir_reg(T0), location);
-    riscv64_copy(lowering, T1, T0);
+    lower_copy(lowering, T1, T0);
     lower_emit(lowering, RISCV_XOR, 8, mir_reg(T1), mir_reg(A1));
     riscv64_branch(lowering, T1, RISCV_BNEZ, (int64_t)done_block, (int64_t)store_block);
     lowering->block = store_block;
@@ -721,30 +698,14 @@ static void branch_case(Lowering *lowering, uint32_t value, uint32_t bits,
     }
 }
 
-static void lower_branch(Lowering *lowering, const IrInstruction *instruction) {
-    uint64_t value;
-    if (integer_constant(lowering->compiler, instruction->first, &value)) {
-        lower_jump(lowering, mir_pending_block((value & 1) ? instruction->second : instruction->third));
-        return;
-    }
-    riscv64_branch(lowering, lower_extended(lowering, instruction->first, IR_I1, false), RISCV_BNEZ,
-                  mir_pending_block(instruction->second), mir_pending_block(instruction->third));
-}
-
 /* ---------------- instruction dispatch ---------------- */
 
 static void lower_instruction(Lowering *lowering, const IrInstruction *instruction, bool in_entry) {
     if (lowering->compiler->wide_integer && lower_wide(lowering, instruction)) return;
-    if (ir_is_comparison(instruction->opcode)) {
-        lower_compare(lowering, instruction);
-        return;
-    }
-    if (ir_is_cast(instruction->opcode)) {
-        lower_convert(lowering, instruction);
-        return;
-    }
     bool single = instruction->type == IR_F32;
-    switch (instruction->opcode) {
+    if (ir_is_comparison(instruction->opcode)) lower_compare(lowering, instruction);
+    else if (ir_is_cast(instruction->opcode)) lower_convert(lowering, instruction);
+    else switch (instruction->opcode) {
     case IR_OP_ADD: lower_binary(lowering, instruction, RISCV_ADD, RISCV_ADDW); break;
     case IR_OP_SUB: lower_binary(lowering, instruction, RISCV_SUB, RISCV_SUBW); break;
     case IR_OP_MUL: lower_binary(lowering, instruction, RISCV_MUL, RISCV_MULW); break;
@@ -781,7 +742,7 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
                    riscv64_value(lowering, instruction->first, instruction->type));
         break;
     case IR_OP_SELECT: lower_select(lowering, instruction); break;
-    case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, RISCV_LEA, allocate_dynamic); break;
+    case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, allocate_dynamic); break;
     case IR_OP_LOAD: lower_load(lowering, instruction); break;
     case IR_OP_STORE: lower_store(lowering, instruction); break;
     case IR_OP_TLSADDR: lower_tls_address(lowering, instruction); break;
@@ -792,8 +753,10 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
     case IR_OP_ELEMPTR:
     case IR_OP_PTRADD: set_result(lowering, instruction, element_pointer(lowering, instruction)); break;
     case IR_OP_CALL: riscv64_call(lowering, instruction); break;
-    case IR_OP_JMP: lower_jump(lowering, mir_pending_block(instruction->second)); break;
-    case IR_OP_BR: lower_branch(lowering, instruction); break;
+    case IR_OP_BR:
+        riscv64_branch(lowering, lower_extended(lowering, instruction->first, IR_I1, false), RISCV_BNEZ,
+                      mir_pending_block(instruction->second), mir_pending_block(instruction->third));
+        break;
     case IR_OP_SWITCH: lower_switch(lowering, instruction, 64, branch_case); break;
     case IR_OP_RET: riscv64_return(lowering, instruction); break;
     case IR_OP_VASTART: riscv64_vastart(lowering, instruction); break;

@@ -7,7 +7,7 @@ static uint32_t extend_word(Lowering *lowering, uint32_t value, uint32_t bits, b
 
 static void lower_divide(Lowering *lowering, const IrInstruction *instruction, Division outputs) {
     bool is_signed = outputs.is_signed;
-    int width = arm64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t dividend = arm64_extended(lowering, instruction->first, instruction->type, is_signed, width);
     uint32_t divisor = arm64_extended(lowering, instruction->second, instruction->type, is_signed, width);
     int opcode = is_signed ? ARM64_SDIV : ARM64_UDIV;
@@ -84,8 +84,8 @@ static uint32_t multiply_high(Lowering *lowering, uint32_t left, uint32_t right,
 }
 
 const LowerOps arm64_ops = {
-    .jump = ARM64_B, .branch = ARM64_BCOND,
-    .value = arm64_value, .copy = arm64_copy, .word = arm64_number,
+    .lea = ARM64_LEA, .jump = ARM64_B, .branch = ARM64_BCOND,
+    .value = arm64_value, .copy = ARM64_COPY, .fcopy = ARM64_FCOPY, .word = arm64_number,
     .extend_word = extend_word, .binary = lower_binary_operand,
     .bit_operation = arm64_bit_operation_value, .select_count = select_count,
     .add = ARM64_ADD, .mul = ARM64_MUL, .bit_and = ARM64_AND, .bit_or = ARM64_ORR, .bit_xor = ARM64_EOR,

@@ -256,26 +256,7 @@ static void load_place(Lowering *lowering, const Place *place, uint32_t address,
     }
 }
 
-/* A fresh frame slot big enough to hold a copy of this type's bytes,
- * rounded up to a whole number of 8-byte registers so store_place below
- * never writes past the allocation, even for a size that isn't itself a
- * multiple of 8. Returns the MIR_FRAME offset. */
-static int64_t frame_slot(Lowering *lowering, IrType type) {
-    TypeLayout layout = lowering->compiler->layouts[type];
-    return mir_slot(lowering->machine, layout.size ? round_up(layout.size, 8) : 8, layout.align);
-}
-
-/* Materialize a frame slot address as a value. */
-static uint32_t frame_address(Lowering *lowering, int64_t slot) {
-    uint32_t address = lower_new_reg(lowering, MIR_INT);
-    lower_emit(lowering, ARM64_LEA, 8, mir_reg(address), mir_memory(MIR_FRAME, slot));
-    return address;
-}
-
-/* The reverse of load_place, into a frame slot of this file's own making
- * (see frame_slot and frame_address): always a whole register's worth per
- * chunk, since the destination is already rounded up, so no byte-precision
- * is needed here. */
+/* lower_struct_address rounds the destination up to whole registers. */
 static void store_place(Lowering *lowering, const Place *place, uint32_t address,
                         const uint32_t *values) {
     uint64_t offset = 0;
@@ -334,13 +315,13 @@ static void save_variadic(Lowering *lowering, uint32_t ints_used, uint32_t float
     lowering->arm64.variadic_gr_offs = -(int32_t)(8 * (ARM64_INT_ARGS - ints_used));
     lowering->arm64.variadic_vr_offs = -(int32_t)(16 * (ARM64_FLOAT_ARGS - floats_used));
 
-    gp_base = frame_address(lowering, lowering->arm64.variadic_gp_slot);
+    gp_base = lower_frame_address(lowering, lowering->arm64.variadic_gp_slot);
     for (index = 0; index < ARM64_INT_ARGS; index++)
         arm64_store(lowering,
                    index ? lower_binary_reg(lowering, ARM64_ADD, 8, gp_base, arm64_number(lowering, 8 * index))
                          : gp_base,
                    X0 + index, 8);
-    fp_base = frame_address(lowering, lowering->arm64.variadic_fp_slot);
+    fp_base = lower_frame_address(lowering, lowering->arm64.variadic_fp_slot);
     for (index = 0; index < ARM64_FLOAT_ARGS; index++)
         arm64_store(lowering,
                    index ? lower_binary_reg(lowering, ARM64_ADD, 8, fp_base, arm64_number(lowering, 16 * index))
@@ -370,10 +351,10 @@ void arm64_entry(Lowering *lowering) {
     if (function->return_type != IR_VOID && aggregate(lowering, function->return_type) &&
         is_indirect_aggregate(lowering, function->return_type, false)) {
         lowering->result_pointer = lower_new_reg(lowering, MIR_INT);
-        arm64_copy(lowering, lowering->result_pointer, X8);
+        lower_copy(lowering, lowering->result_pointer, X8);
     }
     if (function->environment)
-        arm64_copy(lowering, lowering->local_registers[function->environment], environment_register(lowering));
+        lower_copy(lowering, lowering->local_registers[function->environment], environment_register(lowering));
     for (index = 0; index < function->parameters.length; index++) {
         const IrParameter *parameter = &function->parameters.data[index];
         Place place = place_argument(lowering, parameter->type, &ints_used, &floats_used, false, windows_variadic);
@@ -393,7 +374,7 @@ void arm64_entry(Lowering *lowering) {
                     lower_emit(lowering, ARM64_LDR, 8, mir_reg(destination),
                                mir_memory(MIR_ARGUMENTS, (int64_t)stack_start));
                 } else {
-                    arm64_copy(lowering, destination, place.first_reg);
+                    lower_copy(lowering, destination, place.first_reg);
                 }
             } else {
                 uint32_t values[HFA_MAX], chunk, address;
@@ -405,9 +386,9 @@ void arm64_entry(Lowering *lowering) {
                 } else {
                     for (chunk = 0; chunk < place.count; chunk++) values[chunk] = place.first_reg + chunk;
                 }
-                address = frame_address(lowering, frame_slot(lowering, parameter->type));
+                address = lower_struct_address(lowering, parameter->type);
                 store_place(lowering, &place, address, values);
-                arm64_copy(lowering, destination, address);
+                lower_copy(lowering, destination, address);
             }
             continue;
         }
@@ -424,11 +405,11 @@ void arm64_entry(Lowering *lowering) {
             continue;
         }
         if (parameter->valist && (lowering->compiler->macos || lowering->compiler->windows)) {
-            uint32_t list = frame_address(lowering, mir_slot(lowering->machine, 8, 8));
+            uint32_t list = lower_frame_address(lowering, mir_slot(lowering->machine, 8, 8));
             arm64_store(lowering, list, source, 8);
             source = list;
         }
-        if (destination != source) arm64_copy(lowering, destination, source);
+        if (destination != source) lower_copy(lowering, destination, source);
     }
     if (stack_offset > FRAME_LIMIT)
         compile_error(lowering->compiler, lowering->line, "the parameters are too large");
@@ -511,7 +492,7 @@ void arm64_call(Lowering *lowering, const IrInstruction *instruction) {
         if (lowering->compiler->windows && stack_bytes >= 4096) {
             uint32_t next = lower_binary_reg(lowering, ARM64_SUB, 8, SP, size);
             arm64_probe_stack(lowering, next);
-            arm64_copy(lowering, SP, next);
+            lower_copy(lowering, SP, next);
         } else {
             lower_emit(lowering, ARM64_SUB, 8, mir_reg(SP), mir_reg(size));
         }
@@ -531,7 +512,7 @@ void arm64_call(Lowering *lowering, const IrInstruction *instruction) {
                 if (place.stack) {
                     lower_emit(lowering, ARM64_STR, 8, mir_memory(SP, (int64_t)stack_start), mir_reg(values[index].lo));
                 } else {
-                    arm64_copy(lowering, place.first_reg, values[index].lo);
+                    lower_copy(lowering, place.first_reg, values[index].lo);
                     used |= MIR_BIT(place.first_reg);
                 }
             } else {
@@ -551,7 +532,7 @@ void arm64_call(Lowering *lowering, const IrInstruction *instruction) {
                                    mir_reg(chunk_values[chunk]));
                     } else {
                         uint32_t reg = place.first_reg + chunk;
-                        arm64_copy(lowering, reg, chunk_values[chunk]);
+                        lower_copy(lowering, reg, chunk_values[chunk]);
                         used |= MIR_BIT(reg);
                     }
                 }
@@ -566,17 +547,17 @@ void arm64_call(Lowering *lowering, const IrInstruction *instruction) {
                 lower_emit(lowering, ARM64_FMOV, argument->type == IR_F32 ? 4 : 8,
                            mir_reg(place.first_reg), mir_reg(values[index].lo));
             else
-                arm64_copy(lowering, place.first_reg, values[index].lo);
+                lower_copy(lowering, place.first_reg, values[index].lo);
             used |= MIR_BIT(place.first_reg);
         }
     }
     if (result_pointer) {
-        arm64_copy(lowering, X8, result_pointer);
+        lower_copy(lowering, X8, result_pointer);
         used |= MIR_BIT(X8);
     }
     if (environment) {
         uint32_t reg = environment_register(lowering);
-        arm64_copy(lowering, reg, environment);
+        lower_copy(lowering, reg, environment);
         used |= MIR_BIT(reg);
     }
 
@@ -588,18 +569,17 @@ void arm64_call(Lowering *lowering, const IrInstruction *instruction) {
         if (wide_integer_bits(lowering->compiler, instruction->type)) {
             set_wide_result(lowering, instruction, (WideReg){X0, X1});
         } else if (!result_is_aggregate) {
-            arm64_copy(lowering, lowering->local_registers[instruction->result],
+            lower_copy(lowering, lowering->local_registers[instruction->result],
                       ir_type_is_float(instruction->type) ? V0 : X0);
         } else if (result_place.indirect) {
-            arm64_copy(lowering, lowering->local_registers[instruction->result], result_pointer);
+            lower_copy(lowering, lowering->local_registers[instruction->result], result_pointer);
         } else {
             uint32_t chunk_values[HFA_MAX], chunk, address;
-            int64_t slot = frame_slot(lowering, instruction->type);
             for (chunk = 0; chunk < result_place.count; chunk++)
                 chunk_values[chunk] = result_place.first_reg + chunk;
-            address = frame_address(lowering, slot);
+            address = lower_struct_address(lowering, instruction->type);
             store_place(lowering, &result_place, address, chunk_values);
-            arm64_copy(lowering, lowering->local_registers[instruction->result], address);
+            lower_copy(lowering, lowering->local_registers[instruction->result], address);
         }
     }
 }
@@ -613,7 +593,7 @@ void arm64_call_libc(Lowering *lowering, const char *name, const uint32_t argume
     int index;
 
     for (index = 0; index < 3; index++) {
-        arm64_copy(lowering, X0 + (uint32_t)index, arguments[index]);
+        lower_copy(lowering, X0 + (uint32_t)index, arguments[index]);
         used |= MIR_BIT(X0 + (uint32_t)index);
     }
     arm64_emit_call(lowering, target, used);
@@ -648,7 +628,7 @@ void arm64_return(Lowering *lowering, const IrInstruction *instruction) {
                 load_place(lowering, &place, source, lowering->compiler->layouts[type].size, chunk_values);
                 for (chunk = 0; chunk < place.count; chunk++) {
                     uint32_t reg = place.first_reg + chunk;
-                    arm64_copy(lowering, reg, chunk_values[chunk]);
+                    lower_copy(lowering, reg, chunk_values[chunk]);
                     used |= MIR_BIT(reg);
                 }
             }
@@ -663,7 +643,7 @@ void arm64_return(Lowering *lowering, const IrInstruction *instruction) {
                                                 4)
                                 : arm64_value(lowering, instruction->first, type);
             uint32_t result_register = is_float ? V0 : X0;
-            arm64_copy(lowering, result_register, value);
+            lower_copy(lowering, result_register, value);
             used = MIR_BIT(result_register);
         }
     }
@@ -673,16 +653,9 @@ void arm64_return(Lowering *lowering, const IrInstruction *instruction) {
 
 /* ---------------- variadic ---------------- */
 
-static bool in_variadic(Lowering *lowering) {
-    if (lowering->function->flags & IR_FUNCTION_VARIADIC) return true;
-    compile_error(lowering->compiler, lowering->line, "vastart outside a variadic function");
-    return false;
-}
-
 void arm64_vastart(Lowering *lowering, const IrInstruction *instruction) {
     uint32_t list = arm64_address(lowering, instruction->first);
     uint32_t value, address;
-    if (!in_variadic(lowering)) return;
 
     /* stack (offset 0): the first true stack-passed argument beyond the
      * named ones -- the same address an ordinary MIR_ARGUMENTS-relative
@@ -741,7 +714,7 @@ static void next_aapcs64(Lowering *lowering, uint32_t list, bool is_float, uint3
     top = arm64_load(lowering,
                      lower_binary_reg(lowering, ARM64_ADD, 8, list, arm64_number(lowering, (uint64_t)top_field)),
                      8, MIR_INT);
-    arm64_copy(lowering, address, lower_binary_reg(lowering, ARM64_ADD, 8, top, offs));
+    lower_copy(lowering, address, lower_binary_reg(lowering, ARM64_ADD, 8, top, offs));
     offs_address = lower_binary_reg(lowering, ARM64_ADD, 8, list, arm64_number(lowering, (uint64_t)offs_field));
     arm64_store(lowering, offs_address,
                lower_binary_reg(lowering, ARM64_ADD, 8, offs, arm64_number(lowering, (uint64_t)step)), 4);
@@ -751,7 +724,7 @@ static void next_aapcs64(Lowering *lowering, uint32_t list, bool is_float, uint3
     stack_field = mir_memory(list, 0);
     stack_value = lower_new_reg(lowering, MIR_INT);
     lower_emit(lowering, ARM64_LDR, 8, mir_reg(stack_value), stack_field);
-    arm64_copy(lowering, address, stack_value);
+    lower_copy(lowering, address, stack_value);
     lower_emit(lowering, ARM64_STR, 8, stack_field,
               mir_reg(lower_binary_reg(lowering, ARM64_ADD, 8, stack_value, arm64_number(lowering, 8))));
     lower_jump(lowering, done_block);
@@ -777,12 +750,12 @@ static void cursor_vaarg(Lowering *lowering, const IrInstruction *instruction, u
     result = lowering->local_registers[instruction->result];
     if (composite) {
         if (indirect) address = arm64_load(lowering, address, 8, MIR_INT);
-        arm64_copy(lowering, result, address);
+        lower_copy(lowering, result, address);
     } else if (wide_integer_bits(lowering->compiler, type)) {
         wide_copy(lowering, wide_pair(result), load_wide_argument(lowering, address, 0));
     } else {
         int reg_class = ir_type_is_float(type) ? MIR_FLOAT : MIR_INT;
-        arm64_copy(lowering, result, arm64_load(lowering, address, layout.size, reg_class));
+        lower_copy(lowering, result, arm64_load(lowering, address, layout.size, reg_class));
     }
 }
 
@@ -801,9 +774,9 @@ static void next_aapcs64_aggregate(Lowering *lowering, uint32_t list, IrType typ
     offs_field = place.is_float ? 28 : 24;
     top_field = place.is_float ? 16 : 8;
     step = place.is_float ? 16 : 8;
-    result_address = frame_address(lowering, frame_slot(lowering, type));
+    result_address = lower_struct_address(lowering, type);
     if (!place.count) {
-        arm64_copy(lowering, address, result_address);
+        lower_copy(lowering, address, result_address);
         return;
     }
 
@@ -861,7 +834,7 @@ static void next_aapcs64_aggregate(Lowering *lowering, uint32_t list, IrType typ
     lower_jump(lowering, done_block);
 
     lowering->block = done_block;
-    arm64_copy(lowering, address, result_address);
+    lower_copy(lowering, address, result_address);
 }
 
 void arm64_vaarg(Lowering *lowering, const IrInstruction *instruction) {
@@ -896,7 +869,7 @@ void arm64_vaarg(Lowering *lowering, const IrInstruction *instruction) {
          * scalar, so the pointer itself still needs loading from there. */
         if (is_indirect_aggregate(lowering, instruction->type, false)) {
             next_aapcs64(lowering, list, false, address);
-            arm64_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_INT));
+            lower_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_INT));
         } else {
             next_aapcs64_aggregate(lowering, list, instruction->type, result_register);
         }
@@ -905,9 +878,9 @@ void arm64_vaarg(Lowering *lowering, const IrInstruction *instruction) {
     next_aapcs64(lowering, list, is_float, address);
 
     if (is_float)
-        arm64_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_FLOAT));
+        lower_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_FLOAT));
     else /* always the full 8 bytes: AAPCS64 gives every integer argument, named or not, a whole
          * register-sized slot (confirmed by the ordinary stack-argument path above, which never
          * reads fewer than 8 bytes for a narrower integer type either). */
-        arm64_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_INT));
+        lower_copy(lowering, result_register, arm64_load(lowering, address, 8, MIR_INT));
 }

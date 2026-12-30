@@ -6,10 +6,7 @@
 
 uint32_t riscv64_test_word(Lowering *lowering, uint32_t value, bool zero);
 uint32_t riscv64_invert_bool(Lowering *lowering, uint32_t value);
-void riscv64_copy(Lowering *lowering, uint32_t destination,
-                  uint32_t source); /* by the class of the destination */
 
-int riscv64_width(Lowering *lowering, IrType type);     /* 4 or 8: the width to compute in */
 uint32_t riscv64_bit_operation_value(Lowering *lowering, int opcode, uint32_t value, uint32_t bits);
 
 uint32_t riscv64_value(Lowering *lowering, IrOperand operand, IrType type);

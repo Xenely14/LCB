@@ -60,6 +60,7 @@ typedef struct {
 } Arena;
 
 void *arena_alloc(Arena *arena, size_t size); /* zeroed memory */
+void *arena_array(Arena *arena, size_t count, size_t element_size);
 void *arena_grow(Arena *arena, void *data, uint32_t length, uint32_t *capacity,
                  size_t element_size);
 char *arena_strndup(Arena *arena, const char *text, size_t length);
@@ -78,6 +79,9 @@ enum { VECTOR_INITIAL_CAPACITY = 8 };
 #define VECTOR_PUSH(arena, v, item)                                                                \
     ((v).data = arena_grow((arena), (v).data, (v).length, &(v).capacity, sizeof *(v).data),        \
      (v).data[(v).length++] = (item))
+/* Start an empty vector when an input table already gives its upper bound. */
+#define VECTOR_INIT(arena, v, count)                                                               \
+    ((v).data = arena_array((arena), (v).capacity = (count), sizeof *(v).data))
 
 /* Hash table "byte string -> number". Zero means "absent". */
 typedef struct {

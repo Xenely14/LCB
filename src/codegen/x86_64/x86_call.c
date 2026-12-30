@@ -225,7 +225,7 @@ static void receive_parameter(Lowering *lowering, const IrParameter *parameter,
         if (wide_integer_bits(lowering->compiler, parameter->type))
             load_wide(lowering, mir_memory(pointer, 0), destination);
         else
-            x86_copy(lowering, destination, pointer);
+            lower_copy(lowering, destination, pointer);
     } else if (aggregate(lowering, parameter->type)) {
         int64_t slot;
         if (!place->part_count) { /* the copy is already on the stack */
@@ -246,7 +246,7 @@ static void receive_parameter(Lowering *lowering, const IrParameter *parameter,
             load_wide(lowering, incoming, destination);
         }
     } else if (place->part_count) {
-        x86_copy(lowering, destination, place->parts[0].reg);
+        lower_copy(lowering, destination, place->parts[0].reg);
     } else if (ir_type_is_float(parameter->type)) {
         lower_emit(lowering, X86_FMOV, parameter->type == IR_F32 ? 4 : 8, mir_reg(destination),
                  incoming);
@@ -289,11 +289,11 @@ void x86_entry(Lowering *lowering) {
     if (function->return_type != IR_VOID && aggregate(lowering, function->return_type) &&
         !place_result(lowering, lowering->x86.abi, function->return_type).part_count) {
         lowering->result_pointer = lower_new_reg(lowering, MIR_INT);
-        x86_copy(lowering, lowering->result_pointer,
+        lower_copy(lowering, lowering->result_pointer,
                  lowering->x86.abi->int_registers[slots.ints_used++]);
     }
     if (function->environment)
-        x86_copy(lowering, lowering->local_registers[function->environment], R10);
+        lower_copy(lowering, lowering->local_registers[function->environment], R10);
     for (index = 0; index < function->parameters.length; index++) {
         const IrParameter *parameter = &function->parameters.data[index];
         ArgumentPlace place = place_argument(lowering, &slots, parameter->type);
@@ -385,7 +385,7 @@ static uint64_t load_registers(Lowering *lowering, const Argument *arguments, ui
     for (index = 0; index < count; index++)
         for (part_index = 0; part_index < arguments[index].place.part_count; part_index++) {
             uint32_t reg = arguments[index].place.parts[part_index].reg;
-            x86_copy(lowering, reg, arguments[index].part[part_index]);
+            lower_copy(lowering, reg, arguments[index].part[part_index]);
             used |= BIT64(reg);
             if (variadic && abi->positional &&
                 reg >= MIR_FIRST_FLOAT) { /* Win64: into the integer register as well */
@@ -421,7 +421,7 @@ static void receive_aggregate(Lowering *lowering, const ArgumentPlace *result, i
     for (part_index = 0; part_index < result->part_count; part_index++) {
         values[part_index] = lower_new_reg(
             lowering, result->parts[part_index].reg >= MIR_FIRST_FLOAT ? MIR_FLOAT : MIR_INT);
-        x86_copy(lowering, values[part_index], result->parts[part_index].reg);
+        lower_copy(lowering, values[part_index], result->parts[part_index].reg);
     }
     for (part_index = 0; part_index < result->part_count; part_index++)
         store_part(lowering, slot, &result->parts[part_index], values[part_index]);
@@ -463,7 +463,7 @@ void x86_call(Lowering *lowering, const IrInstruction *instruction) {
         if (!arguments[index].place.part_count) stack_argument(lowering, &arguments[index]);
     used = load_registers(lowering, arguments, instruction->count, abi, variadic);
     if (result_address) {
-        x86_copy(lowering, abi->int_registers[0], result_address);
+        lower_copy(lowering, abi->int_registers[0], result_address);
         used |= BIT64(abi->int_registers[0]);
     }
     if (variadic && !abi->positional) { /* al: number of vector registers used */
@@ -471,7 +471,7 @@ void x86_call(Lowering *lowering, const IrInstruction *instruction) {
         used |= BIT64(RAX);
     }
     if (environment) {
-        x86_copy(lowering, R10, environment);
+        lower_copy(lowering, R10, environment);
         used |= BIT64(R10);
     }
     /* env to an external function goes through the GOT: lazy PLT binding clobbers r10 */
@@ -498,7 +498,7 @@ void x86_call(Lowering *lowering, const IrInstruction *instruction) {
                 wide_copy(lowering, wide_pair(destination), (WideReg){RAX, RDX});
             }
         } else {
-            x86_copy(lowering, destination, is_register(instruction->type, RAX) ? RAX : XMM0);
+            lower_copy(lowering, destination, is_register(instruction->type, RAX) ? RAX : XMM0);
         }
     }
 }
@@ -515,7 +515,7 @@ void x86_call_libc(Lowering *lowering, const char *name, const uint32_t argument
     int index;
     adjust_stack(lowering, abi->positional ? WIN64_HOME_SIZE : 0);
     for (index = 0; index < 3; index++) {
-        x86_copy(lowering, abi->int_registers[index], arguments[index]);
+        lower_copy(lowering, abi->int_registers[index], arguments[index]);
         used |= BIT64(abi->int_registers[index]);
     }
     x86_emit_call(lowering, target, used, abi);
@@ -534,7 +534,7 @@ void x86_return(Lowering *lowering, const IrInstruction *instruction) {
         x86_copy_block(lowering, mir_memory(lowering->result_pointer, 0),
                        mir_memory(x86_value(lowering, instruction->first, IR_PTR), 0),
                        lowering->compiler->layouts[type].size);
-        x86_copy(lowering, RAX, lowering->result_pointer);
+        lower_copy(lowering, RAX, lowering->result_pointer);
         used = BIT64(RAX);
     } else if (type != IR_VOID && aggregate(lowering, type)) {
         ArgumentPlace place = place_result(lowering, lowering->x86.abi, type);
@@ -544,7 +544,7 @@ void x86_return(Lowering *lowering, const IrInstruction *instruction) {
         for (part_index = 0; part_index < place.part_count; part_index++)
             values[part_index] = load_part(lowering, source, &place.parts[part_index]);
         for (part_index = 0; part_index < place.part_count; part_index++) {
-            x86_copy(lowering, place.parts[part_index].reg, values[part_index]);
+            lower_copy(lowering, place.parts[part_index].reg, values[part_index]);
             used |= BIT64(place.parts[part_index].reg);
         }
     } else if (wide_bits) {
@@ -563,7 +563,7 @@ void x86_return(Lowering *lowering, const IrInstruction *instruction) {
                 ? x86_extended(lowering, instruction->first, type,
                                lowering->function->return_extension == IR_EXTENSION_SEXT, 4)
                 : x86_value(lowering, instruction->first, type);
-        x86_copy(lowering, reg, value);
+        lower_copy(lowering, reg, value);
         used = BIT64(reg);
     }
     return_instruction = lower_emit0(lowering, X86_RET, 8);
@@ -572,15 +572,8 @@ void x86_return(Lowering *lowering, const IrInstruction *instruction) {
 
 /* ---------------- variadic ---------------- */
 
-static bool in_variadic(Lowering *lowering) {
-    if (lowering->function->flags & IR_FUNCTION_VARIADIC) return true;
-    compile_error(lowering->compiler, lowering->line, "vastart outside a variadic function");
-    return false;
-}
-
 void x86_vastart(Lowering *lowering, const IrInstruction *instruction) {
     MirOperand list = x86_address(lowering, instruction->first);
-    if (!in_variadic(lowering)) return;
     if (lowering->x86.abi->positional) {
         uint32_t first =
             x86_lea(lowering, mir_memory(MIR_ARGUMENTS, 8 * (int64_t)lowering->x86.named_ints));
@@ -612,7 +605,7 @@ static void take_sysv_stack(Lowering *lowering, MirOperand list, IrType type, ui
         overflow = lower_two_address(lowering, X86_ADD, 8, overflow, mir_immediate(15));
         overflow = lower_two_address(lowering, X86_AND, 8, overflow, mir_immediate(~(int64_t)15));
     }
-    x86_copy(lowering, address, overflow);
+    lower_copy(lowering, address, overflow);
     lower_emit(lowering, X86_MOV, 8, x86_at(list, 8),
              mir_reg(lower_two_address(lowering, X86_ADD, 8, overflow,
                                 mir_immediate((int64_t)round_up(layout.size, 8)))));
@@ -750,7 +743,7 @@ void x86_vaarg(Lowering *lowering, const IrInstruction *instruction) {
             uint64_t size = lowering->compiler->layouts[instruction->type].size;
             take_pointer(lowering, list, address);
             if (win_by_value(size)) /* the home slot already holds the bytes themselves */
-                x86_copy(lowering, result_register, address);
+                lower_copy(lowering, result_register, address);
             else /* the home slot holds a pointer to the caller's own copy */
                 lower_emit(lowering, X86_MOV, 8, mir_reg(result_register), mir_memory(address, 0));
         } else {
@@ -775,7 +768,7 @@ void x86_vaarg(Lowering *lowering, const IrInstruction *instruction) {
     } else if (is_float)
         lower_emit(lowering, X86_FMOV, 8, mir_reg(result_register), mir_memory(address, 0));
     else
-        x86_copy(lowering, result_register,
+        lower_copy(lowering, result_register,
                  x86_load_bytes(lowering, mir_memory(address, 0),
                                 lowering->compiler->layouts[instruction->type].size));
 }

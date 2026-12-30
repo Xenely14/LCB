@@ -37,7 +37,7 @@ static uint32_t update_word(Lowering *lowering, const IrInstruction *instruction
             value = x86_32_binary(lowering, X86_32_SUB, x86_32_number(lowering, 0), mir_reg(operand));
         } else {
             value = x86_32_new_reg(lowering);
-            x86_32_copy(lowering, value, operand);
+            lower_copy(lowering, value, operand);
         }
         x86_32_emit(lowering, opcode, location, mir_reg(value))->width = (uint8_t)size;
         return value;
@@ -48,9 +48,9 @@ static uint32_t update_word(Lowering *lowering, const IrInstruction *instruction
     lower_jump(lowering, retry);
     lowering->block = retry;
     value = x86_32_binary(lowering, arithmetic_opcode(instruction->opcode), old, mir_reg(operand));
-    x86_32_copy(lowering, EAX, old);
+    lower_copy(lowering, EAX, old);
     exchange_word(lowering, location, value, size);
-    x86_32_copy(lowering, old, EAX);
+    lower_copy(lowering, old, EAX);
     lower_flag_branch(lowering, COND_NE, retry, done);
     lowering->block = done;
     return old;
@@ -90,8 +90,8 @@ static void update_pair(Lowering *lowering, const IrInstruction *instruction, Mi
     lower_jump(lowering, retry);
     lowering->block = retry;
     if (!exchange) {
-        x86_32_copy(lowering, EBX, EAX);
-        x86_32_copy(lowering, ECX, EDX);
+        lower_copy(lowering, EBX, EAX);
+        lower_copy(lowering, ECX, EDX);
     }
     x86_32_emit(lowering, low_opcode, mir_reg(EBX), slot);
     x86_32_emit(lowering, high_opcode, mir_reg(ECX), x86_32_at(slot, 4));
@@ -123,10 +123,10 @@ static void atomic_pair(Lowering *lowering, const IrInstruction *instruction) {
         if (instruction->opcode == IR_OP_CMPXCHG) {
             WordRegs expected = x86_32_wide_value(lowering, instruction->second, 64);
             WordRegs replacement = x86_32_wide_value(lowering, instruction->third, 64);
-            x86_32_copy(lowering, EAX, expected.word[0]);
-            x86_32_copy(lowering, EDX, expected.word[1]);
-            x86_32_copy(lowering, EBX, replacement.word[0]);
-            x86_32_copy(lowering, ECX, replacement.word[1]);
+            lower_copy(lowering, EAX, expected.word[0]);
+            lower_copy(lowering, EDX, expected.word[1]);
+            lower_copy(lowering, EBX, replacement.word[0]);
+            lower_copy(lowering, ECX, replacement.word[1]);
             exchange_pair(lowering, location);
         } else {
             MirOperand slot = mir_memory(MIR_FRAME, mir_slot(lowering->machine, 8, 4));
@@ -149,7 +149,7 @@ void x86_32_atomic(Lowering *lowering, const IrInstruction *instruction) {
         atomic_pair(lowering, instruction);
         return;
     }
-    size = (int)(x86_32_bits(lowering, instruction->type) / 8);
+    size = (int)(lower_bits(lowering, instruction->type) / 8);
     if (instruction->opcode == IR_OP_ATOMIC_STORE) {
         int opcode = size == 1 ? X86_32_MOVB : size == 2 ? X86_32_MOVW : X86_32_MOV;
         uint32_t value = x86_32_value(lowering, instruction->first, instruction->type);
@@ -164,11 +164,11 @@ void x86_32_atomic(Lowering *lowering, const IrInstruction *instruction) {
     } else if (instruction->opcode == IR_OP_CMPXCHG) {
         uint32_t expected = x86_32_value(lowering, instruction->second, instruction->type);
         uint32_t replacement = x86_32_value(lowering, instruction->third, instruction->type);
-        x86_32_copy(lowering, EAX, expected);
+        lower_copy(lowering, EAX, expected);
         exchange_word(lowering, location, replacement, size);
         result = EAX;
     } else {
         result = update_word(lowering, instruction, location, size);
     }
-    if (instruction->result) x86_32_copy(lowering, lowering->local_registers[instruction->result], result);
+    if (instruction->result) lower_copy(lowering, lowering->local_registers[instruction->result], result);
 }

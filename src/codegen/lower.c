@@ -142,7 +142,15 @@ void lower_blocks(Lowering *lowering, const uint32_t *loop_ends,
                     continue;
                 }
             }
-            if (remaining == 1) lower_phi_inputs(lowering, block);
+            if (remaining == 1) {
+                uint64_t value = 1;
+                lower_phi_inputs(lowering, block);
+                if (instruction->opcode == IR_OP_JMP ||
+                    (instruction->opcode == IR_OP_BR && integer_constant(lowering->compiler, instruction->first, &value))) {
+                    lower_jump(lowering, mir_pending_block((value & 1) ? instruction->second : instruction->third));
+                    continue;
+                }
+            }
             lower_instruction(lowering, instruction, block == 0 && entry_runs_once);
         }
     }
@@ -286,10 +294,17 @@ uint32_t lower_popcount(Lowering *lowering, uint32_t value, int width) {
 
 uint32_t lower_bits(Lowering *lowering, IrType type) {
     const IrTypeInfo *info = &lowering->compiler->module->types.data[type];
-    if (info->kind != IR_KIND_INT) return 64;
-    if (info->bits <= 64) return info->bits;
-    compile_error(lowering->compiler, lowering->line, "integers wider than 64 bits are not supported yet");
-    return 64;
+    uint32_t word = 8u * lowering->word_size;
+    if (info->kind != IR_KIND_INT) return type == IR_F32 ? 32 : word;
+    if (info->bits <= word) return info->bits;
+    compile_error(lowering->compiler, lowering->line, "expected a single-word integer");
+    return word;
+}
+
+void lower_copy(Lowering *lowering, uint32_t destination, uint32_t source) {
+    const LowerOps *ops = lowering->ops;
+    int opcode = ops->fcopy && mir_class(lowering->machine, destination) == MIR_FLOAT ? ops->fcopy : ops->copy;
+    lower_emit(lowering, opcode, lowering->word_size, mir_reg(destination), mir_reg(source));
 }
 
 uint32_t lower_extended(Lowering *lowering, IrOperand operand, IrType type, bool sign) {
@@ -326,8 +341,21 @@ void lower_float_flags(Lowering *lowering, const IrInstruction *instruction, int
                mir_reg(reverse ? right : left), mir_reg(reverse ? left : right));
 }
 
+uint32_t lower_frame_address(Lowering *lowering, int64_t slot) {
+    uint32_t address = lower_new_reg(lowering, MIR_INT);
+    lower_emit(lowering, lowering->ops->lea, lowering->word_size, mir_reg(address), mir_memory(MIR_FRAME, slot));
+    return address;
+}
+
+/* AArch64 and RV64 unpack aggregate arguments and results a whole register at a time. */
+uint32_t lower_struct_address(Lowering *lowering, IrType type) {
+    TypeLayout layout = lowering->compiler->layouts[type];
+    int64_t slot = mir_slot(lowering->machine, layout.size ? round_up(layout.size, 8) : 8, layout.align);
+    return lower_frame_address(lowering, slot);
+}
+
 int64_t lower_alloca(Lowering *lowering, const IrInstruction *instruction, bool in_entry,
-                     int lea, DynamicAlloca allocate) {
+                     DynamicAlloca allocate) {
     const LowerOps *ops = lowering->ops;
     TypeLayout element = lowering->compiler->layouts[instruction->type];
     uint64_t align = instruction->extra ? instruction->extra : element.align, bytes;
@@ -336,7 +364,7 @@ int64_t lower_alloca(Lowering *lowering, const IrInstruction *instruction, bool 
     uint32_t result = lowering->local_registers[instruction->result];
     if (in_entry && bytes && align <= 16) {
         int64_t slot = mir_slot(lowering->machine, bytes, align);
-        lower_emit(lowering, lea, 8, mir_reg(result), mir_memory(MIR_FRAME, slot));
+        lower_emit(lowering, ops->lea, lowering->word_size, mir_reg(result), mir_memory(MIR_FRAME, slot));
         return slot;
     }
     uint32_t size = bytes ? ops->word(lowering, bytes) : ops->value(lowering, instruction->first, IR_ISIZE);

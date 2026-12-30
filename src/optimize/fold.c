@@ -95,14 +95,6 @@ bool ir_is_commutative(int opcode) {
            opcode == IR_OP_OR || opcode == IR_OP_XOR || opcode == IR_OP_EQ || opcode == IR_OP_NE;
 }
 
-/* log2 of a power of two, otherwise 0. */
-static uint32_t shift_of(uint64_t value) {
-    uint32_t shift = 0;
-    if (value < 2 || (value & (value - 1))) return 0;
-    while (value >>= 1) shift++;
-    return shift;
-}
-
 /* x op x */
 static IrOperand same_operands(IrModule *module, const IrInstruction *instruction, uint32_t bits) {
     switch (instruction->opcode) {
@@ -129,7 +121,7 @@ static IrOperand same_operands(IrModule *module, const IrInstruction *instructio
 static IrOperand constant_operand(IrModule *module, IrInstruction *instruction, uint64_t right,
                                   uint32_t bits) {
     right = ir_truncate(right, bits);
-    uint32_t shift = shift_of(right);
+    bool power = right && !(right & (right - 1));
     switch (instruction->opcode) {
     case IR_OP_ADD:
     case IR_OP_SUB:
@@ -142,23 +134,19 @@ static IrOperand constant_operand(IrModule *module, IrInstruction *instruction, 
         if (!right) return instruction->second;
         return right == ir_truncate(UINT64_MAX, bits) ? instruction->first : IR_NONE;
     case IR_OP_MUL:
-        if (!right) return instruction->second;
+    case IR_OP_UDIV:
+        if (!right && instruction->opcode == IR_OP_MUL) return instruction->second;
         if (right == 1) return instruction->first;
-        if (shift) {
-            instruction->opcode = IR_OP_SHL;
-            instruction->second = make_number(module, shift, bits);
+        if (power) {
+            instruction->opcode = instruction->opcode == IR_OP_MUL ? IR_OP_SHL : IR_OP_LSHR;
+            instruction->second = make_number(module, alignment_power(right), bits);
         }
         return IR_NONE;
     case IR_OP_SDIV: return right == 1 && bits > 1 ? instruction->first : IR_NONE;
-    case IR_OP_UDIV:
-        if (right == 1) return instruction->first;
-        if (shift) {
-            instruction->opcode = IR_OP_LSHR;
-            instruction->second = make_number(module, shift, bits);
-        }
-        return IR_NONE;
+    case IR_OP_SREM: return right == 1 && bits > 1 ? make_number(module, 0, bits) : IR_NONE;
     case IR_OP_UREM:
-        if (shift) {
+        if (power) {
+            if (right == 1) return make_number(module, 0, bits);
             instruction->opcode = IR_OP_AND;
             instruction->second = make_number(module, right - 1, bits);
         }
@@ -221,6 +209,15 @@ static IrOperand fold_integer(IrModule *module, IrInstruction *const *definition
     }
     if (has_right) {
         if (is_reassociable(opcode)) reassociate(module, definitions, instruction, bits, &right);
+        /* A mask below the shift clears every surviving bit, including
+         * the sign bit. This also removes sign tests on masked indices. */
+        if ((opcode == IR_OP_ASHR || opcode == IR_OP_LSHR) && right < bits &&
+            definitions && !ir_is_constant(instruction->first)) {
+            const IrInstruction *x = definitions[instruction->first];
+            uint64_t mask;
+            if (x && x->opcode == IR_OP_AND && number(module, x->second, &mask) &&
+                !(ir_truncate(mask, bits) >> right)) return make_number(module, 0, bits);
+        }
         return constant_operand(module, instruction, right, bits);
     }
     return instruction->first == instruction->second ? same_operands(module, instruction, bits)

@@ -516,6 +516,7 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
     if (!bytes_fit(length, header_size, (uint64_t)section_count * 40))
         return "truncated section header table";
 
+    VECTOR_INIT(object->arena, object->sections, section_count);
     section_map = calloc(section_count ? section_count : 1, sizeof *section_map);
     for (index = 0; index < section_count; index++) {
         const char *shdr = data + header_size + (uint64_t)index * 40;
@@ -562,7 +563,10 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
         }
     }
 
-    if (!symbols_only && symbol_count) symbol_map = calloc(symbol_count, sizeof *symbol_map);
+    if (!symbols_only && symbol_count) {
+        VECTOR_INIT(object->arena, object->symbols, symbol_count);
+        symbol_map = calloc(symbol_count, sizeof *symbol_map);
+    }
     for (index = 0; index < symbol_count;) {
         const char *sym = data + symtab_offset + (uint64_t)index * symbol_size;
         int32_t section_number = big ? (int32_t)read_u32(sym + 12) : (int16_t)read_u16(sym + 12);
@@ -680,6 +684,7 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
             goto done;
         }
         ObjSection *target = &object->sections.data[section_map[index] - 1];
+        VECTOR_INIT(object->arena, target->relocs, reloc_count);
         for (uint32_t item = extended ? 1 : 0; item < reloc_count; item++) {
             const char *rel = data + reloc_offset + (uint64_t)item * 10;
             uint32_t virtual_address = read_u32(rel), symbol_index = read_u32(rel + 4);
@@ -712,7 +717,7 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
                 reloc.addend = (int32_t)word;
                 if (kind == OBJ_REL_PC32) reloc.addend -= 4 + trailing;
             }
-            VECTOR_PUSH(object->arena, target->relocs, reloc);
+            target->relocs.data[target->relocs.length++] = reloc;
         }
     }
 

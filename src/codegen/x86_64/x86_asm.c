@@ -1,7 +1,7 @@
 #include "x86_lower.h"
 
 static void register_name(Lowering *lowering, Buffer *buffer, int reg, IrType type) {
-    uint32_t bits = x86_bits(lowering, type);
+    uint32_t bits = lower_bits(lowering, type);
     int width = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
     buffer_string(buffer, x86_register_name(reg, width));
 }
@@ -9,9 +9,9 @@ static void register_name(Lowering *lowering, Buffer *buffer, int reg, IrType ty
 static void move(Lowering *lowering, uint32_t destination, uint32_t source, IrType type) {
     bool to_float = mir_class(lowering->machine, destination) == MIR_FLOAT;
     if (to_float == (mir_class(lowering->machine, source) == MIR_FLOAT))
-        x86_copy(lowering, destination, source);
+        lower_copy(lowering, destination, source);
     else
-        lower_emit(lowering, X86_MOVD, x86_width(lowering, type), mir_reg(destination),
+        lower_emit(lowering, X86_MOVD, lower_width(lowering, type), mir_reg(destination),
                  mir_reg(source));
 }
 

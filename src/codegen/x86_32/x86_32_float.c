@@ -84,7 +84,7 @@ static void lower_float_compare(Lowering *lowering, const IrInstruction *instruc
         uint32_t parity = x86_32_flag_value(lowering, equal ? COND_NP : COND_P);
         value = x86_32_binary(lowering, equal ? X86_32_AND : X86_32_OR, value, mir_reg(parity));
     }
-    x86_32_set_result(lowering, instruction, value);
+    set_result(lowering, instruction, value);
 }
 
 /* ---------------- conversions ---------------- */
@@ -126,7 +126,7 @@ static void lower_int_to_float(Lowering *lowering, const IrInstruction *instruct
     uint32_t bits = wide_integer_bits(lowering->compiler, from);
     uint32_t dest_bits = x86_32_float_bits(instruction->extra);
     bool scale = !sign && bits == 64;
-    bool pair = bits || (!sign && x86_32_bits(lowering, from) == 32);
+    bool pair = bits || (!sign && lower_bits(lowering, from) == 32);
     uint32_t size = pair ? 8 : 4;
     MirOperand slot = mir_memory(MIR_FRAME, mir_slot(lowering->machine, size, size));
     uint32_t low, high = 0;
@@ -143,8 +143,8 @@ static void lower_int_to_float(Lowering *lowering, const IrInstruction *instruct
         /* Halve only inputs with the sign bit set. Preserve the discarded
          * bit in the low bit so a value just above a tie still rounds up. */
         uint32_t sticky = x86_32_binary(lowering, X86_32_AND, low, mir_immediate(1));
-        x86_32_copy(lowering, EDX, high);
-        x86_32_copy(lowering, ECX, high);
+        lower_copy(lowering, EDX, high);
+        lower_copy(lowering, ECX, high);
         x86_32_emit(lowering, X86_32_SHR, mir_reg(ECX), mir_immediate(31));
         low = x86_32_double_shift(lowering, false, low, EDX, mir_reg(ECX));
         x86_32_emit(lowering, X86_32_SHR, mir_reg(EDX), mir_reg(ECX));
@@ -169,7 +169,7 @@ static void lower_float_to_int(Lowering *lowering, const IrInstruction *instruct
     bool is_unsigned = instruction->opcode == IR_OP_FPTOUI;
     uint32_t bits = wide_integer_bits(lowering->compiler, to);
     uint32_t src_bits = x86_32_float_bits(instruction->type);
-    bool pair = bits || (is_unsigned && x86_32_bits(lowering, to) == 32);
+    bool pair = bits || (is_unsigned && lower_bits(lowering, to) == 32);
     uint32_t size = pair ? 8 : 4;
     MirOperand slot = mir_memory(MIR_FRAME, mir_slot(lowering->machine, size, size));
     MirOperand source = x86_32_float_address(lowering, instruction->first, instruction->type);
@@ -196,7 +196,7 @@ static void lower_float_to_int(Lowering *lowering, const IrInstruction *instruct
         x86_32_emit(lowering, X86_32_MOV, mir_reg(high), x86_32_at(slot, 4));
         x86_32_set_pair(lowering, instruction->result, low, high);
     } else {
-        x86_32_set_result(lowering, instruction, low);
+        set_result(lowering, instruction, low);
     }
 }
 
@@ -208,7 +208,7 @@ static void lower_float_bitcast(Lowering *lowering, const IrInstruction *instruc
         MirOperand address = x86_32_float_address(lowering, instruction->first, from);
         uint32_t result = x86_32_new_reg(lowering);
         x86_32_emit(lowering, X86_32_MOV, mir_reg(result), address);
-        x86_32_set_result(lowering, instruction, result);
+        set_result(lowering, instruction, result);
     } else if (instruction->result) { /* i32 -> f32: write the operand's raw bits into the result's slot */
         uint32_t value = x86_32_value(lowering, instruction->first, from);
         x86_32_emit(lowering, X86_32_MOV, mir_memory(MIR_FRAME, lowering->x86.local_slots[instruction->result]),
@@ -287,10 +287,7 @@ bool x86_32_lower_float(Lowering *lowering, const IrInstruction *instruction) {
     case IR_OP_UITOFP: lower_int_to_float(lowering, instruction); return true;
     case IR_OP_FPTOSI:
     case IR_OP_FPTOUI: lower_float_to_int(lowering, instruction); return true;
-    case IR_OP_BITCAST:
-        if (!ir_type_is_float(instruction->type) && !ir_type_is_float(instruction->extra)) return false;
-        lower_float_bitcast(lowering, instruction);
-        return true;
+    case IR_OP_BITCAST: lower_float_bitcast(lowering, instruction); return true;
     case IR_OP_COPY:
         if (!x86_32_float_bits(instruction->type)) return false;
         lower_float_copy_value(lowering, instruction);

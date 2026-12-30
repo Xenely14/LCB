@@ -44,7 +44,7 @@ static void move(Lowering *lowering, uint32_t destination, uint32_t source, IrTy
     int width = type == IR_F32 ? 4 : 8;
 
     if (to_float == from_float) {
-        riscv64_copy(lowering, destination, source);
+        lower_copy(lowering, destination, source);
     } else if (from_float) {
         lower_emit(lowering, width == 4 ? RISCV_FMV_X_W : RISCV_FMV_X_D, width,
                      mir_reg(destination), mir_reg(source));

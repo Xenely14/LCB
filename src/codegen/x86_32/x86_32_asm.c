@@ -11,7 +11,7 @@ static int operand_width(Lowering *lowering, IrType type) {
                       "x86-32 asm operands require an integer or pointer up to 32 bits");
         return 4;
     }
-    bits = x86_32_bits(lowering, type);
+    bits = lower_bits(lowering, type);
     return bits <= 8 ? 1 : bits <= 16 ? 2 : 4;
 }
 
@@ -136,12 +136,12 @@ void x86_32_asm(Lowering *lowering, const IrInstruction *instruction) {
         values[index] = x86_32_value(lowering, input->value, input->type);
     }
     for (index = 0; index < count; index++)
-        x86_32_copy(lowering, (uint32_t)registers[index], values[index]);
+        lower_copy(lowering, (uint32_t)registers[index], values[index]);
 
     text = x86_32_emit0(lowering, X86_32_TEXT);
     text->text = expand(lowering, inline_asm, registers, widths, output, output_width);
     text->implicit_uses = inputs;
     text->implicit_definitions = clobbers | (output >= 0 ? BIT(output) : 0);
     if (instruction->result)
-        x86_32_copy(lowering, lowering->local_registers[instruction->result], (uint32_t)output);
+        lower_copy(lowering, lowering->local_registers[instruction->result], (uint32_t)output);
 }

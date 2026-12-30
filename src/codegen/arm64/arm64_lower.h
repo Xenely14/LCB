@@ -5,10 +5,7 @@
 #include "codegen/wide.h"
 
 uint32_t arm64_flag_value(Lowering *lowering, int condition);
-void arm64_copy(Lowering *lowering, uint32_t destination,
-                uint32_t source); /* by the class of the destination */
 
-int arm64_width(Lowering *lowering, IrType type);     /* 4 or 8: the width to compute in */
 uint32_t arm64_bit_operation_value(Lowering *lowering, int opcode, uint32_t value, uint32_t bits);
 
 uint32_t arm64_value(Lowering *lowering, IrOperand operand, IrType type);

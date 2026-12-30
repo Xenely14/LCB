@@ -24,7 +24,7 @@ WordRegs x86_32_wide_value(Lowering *lowering, IrOperand operand, uint32_t bits)
 
 void x86_32_wide_copy(Lowering *lowering, uint32_t destination, WordRegs source, uint32_t count) {
     for (uint32_t index = 0; index < count; index++)
-        x86_32_copy(lowering, destination + index, source.word[index]);
+        lower_copy(lowering, destination + index, source.word[index]);
 }
 
 void x86_32_set_wide(Lowering *lowering, IrOperand local, WordRegs value) {
@@ -81,7 +81,7 @@ static WordRegs shift(Lowering *lowering, const IrInstruction *instruction, uint
         skip = (amount.low >> 5) & 3;
         shift = mir_immediate(amount.low & 31);
     } else {
-        x86_32_copy(lowering, ECX, x86_32_value(lowering, instruction->second, IR_I32));
+        lower_copy(lowering, ECX, x86_32_value(lowering, instruction->second, IR_I32));
         shift = mir_reg(ECX);
     }
     if (skip || shift.kind == MIR_REG)
@@ -136,7 +136,7 @@ static void multiply_words(Lowering *lowering, WordRegs left, WordRegs right, ui
                 product[offset] = x86_32_binary(lowering, X86_32_ADD, product[offset], mir_reg(low));
                 continue;
             }
-            x86_32_copy(lowering, EAX, left.word[row]);
+            lower_copy(lowering, EAX, left.word[row]);
             x86_32_one_operand_math(lowering, X86_32_MUL1, right.word[column], BIT(EAX));
             product[offset] = x86_32_binary(lowering, X86_32_ADD, product[offset], mir_reg(EAX));
             product[offset + 1] = x86_32_binary(lowering, X86_32_ADC, product[offset + 1], mir_reg(EDX));
@@ -258,7 +258,7 @@ static void multiply_upper(Lowering *lowering, const IrInstruction *instruction,
             high = binary_words(lowering, X86_32_XOR, high, expected, count);
         }
         or_words(lowering, high.word, count);
-        x86_32_set_result(lowering, instruction, x86_32_flag_value(lowering, COND_NE));
+        set_result(lowering, instruction, x86_32_flag_value(lowering, COND_NE));
     } else {
         x86_32_set_wide(lowering, instruction->result, high);
     }
@@ -281,7 +281,7 @@ static void add_sub_overflow(Lowering *lowering, const IrInstruction *instructio
                                             mir_immediate((INT64_C(1) << padding) - 1));
     }
     binary_words(lowering, add ? X86_32_ADD : X86_32_SUB, left, right, count);
-    x86_32_set_result(lowering, instruction, x86_32_flag_value(lowering, sign ? COND_O : COND_B));
+    set_result(lowering, instruction, x86_32_flag_value(lowering, sign ? COND_O : COND_B));
 }
 
 /* ---------------- memory ---------------- */
@@ -327,7 +327,7 @@ static bool convert(Lowering *lowering, const IrInstruction *instruction, uint32
         value = x86_32_wide_value(lowering, instruction->first, bits);
     } else {
         value.word[0] = x86_32_value(lowering, instruction->first, instruction->type);
-        bits = x86_32_bits(lowering, instruction->type);
+        bits = lower_bits(lowering, instruction->type);
     }
     if (bits < to) value = extend_wide(lowering, value, bits, sign, x86_32_word_count(to));
     x86_32_set_wide(lowering, instruction->result, value);
@@ -342,7 +342,7 @@ static WordRegs select_wide(Lowering *lowering, const IrInstruction *instruction
     x86_32_emit(lowering, X86_32_TEST, mir_reg(condition), mir_immediate(1));
     for (uint32_t index = 0; index < x86_32_word_count(bits); index++) {
         uint32_t word = x86_32_new_reg(lowering);
-        x86_32_copy(lowering, word, base.word[index]);
+        lower_copy(lowering, word, base.word[index]);
         x86_32_emit(lowering, X86_32_CMOV, mir_reg(word), mir_reg(chosen.word[index]))->condition = COND_NE;
         result.word[index] = word;
     }
@@ -405,11 +405,11 @@ void x86_32_wide_division(Lowering *lowering, const IrInstruction *instruction, 
     /* Each DIV leaves a remainder smaller than the divisor in EDX.
      * With a zero divisor the first DIV traps as for a word division. */
     lowering->block = single;
-    x86_32_copy(lowering, EDX, zero);
+    lower_copy(lowering, EDX, zero);
     for (uint32_t index = count; index-- > 0;) {
-        x86_32_copy(lowering, EAX, dividend.word[index]);
+        lower_copy(lowering, EAX, dividend.word[index]);
         x86_32_one_operand_math(lowering, X86_32_DIV, divisor.word[0], BIT(EAX) | BIT(EDX));
-        if (outputs.quotient) x86_32_copy(lowering, quotient.word[index], EAX);
+        if (outputs.quotient) lower_copy(lowering, quotient.word[index], EAX);
     }
     if (outputs.remainder)
         x86_32_wide_copy(lowering, remainder.word[0], (WordRegs){{EDX, zero, zero, zero}}, count);
@@ -419,7 +419,7 @@ void x86_32_wide_division(Lowering *lowering, const IrInstruction *instruction, 
      * remainder with it and skip the leading 32 zero quotient bits. */
     lowering->block = prepare;
     x86_32_wide_copy(lowering, quotient.word[0], dividend, top);
-    if (outputs.quotient) x86_32_copy(lowering, quotient.word[top], zero);
+    if (outputs.quotient) lower_copy(lowering, quotient.word[top], zero);
     x86_32_wide_copy(lowering, remainder.word[0], (WordRegs){{dividend.word[top], zero, zero, zero}}, count);
     uint32_t rounds = x86_32_number(lowering, 32 * top);
     lower_jump(lowering, loop);
@@ -480,7 +480,7 @@ bool x86_32_lower_wide(Lowering *lowering, const IrInstruction *instruction) {
         WordRegs left = x86_32_wide_value(lowering, instruction->first, bits);
         WordRegs right = x86_32_wide_value(lowering, instruction->second, bits);
         int condition = compare_wide(lowering, opcode, left, right, bits);
-        x86_32_set_result(lowering, instruction, x86_32_flag_value(lowering, condition));
+        set_result(lowering, instruction, x86_32_flag_value(lowering, condition));
         return true;
     }
     }

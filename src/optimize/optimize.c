@@ -146,16 +146,16 @@ static bool merge_blocks(Optimizer *optimizer) {
     }
     if (!changed) return false;
 
-    /* Reuse the counts for chain heads. Renumber phi inputs once at the end,
-     * even if thousands of merged blocks feed the same join. */
-    uint32_t *owner = predecessors;
+    /* Each member of a chain maps to the new index of its head. */
+    uint32_t *position = predecessors, kept = 0;
     for (uint32_t block = 0; block < count; block++) {
         if (!keep[block]) continue;
+        position[block] = kept++;
         IrBlock *body = &function->blocks.data[block];
         while (ir_terminator(body)->opcode == IR_OP_JMP) {
             uint32_t target = ir_terminator(body)->second;
             if (keep[target]) break;
-            owner[target] = block;
+            position[target] = position[block];
             const IrBlock *next = &function->blocks.data[target];
             body->instructions.length--;
             for (uint32_t index = 0; index < next->instructions.length; index++) {
@@ -169,7 +169,10 @@ static bool merge_blocks(Optimizer *optimizer) {
             }
         }
     }
-    cfg_remove_blocks(function, keep, owner, &optimizer->arena);
+    for (uint32_t block = 0; block < count; block++)
+        if (keep[block]) function->blocks.data[position[block]] = function->blocks.data[block];
+    function->blocks.length = kept;
+    ir_renumber_blocks(function, position);
     return true;
 }
 
@@ -556,7 +559,7 @@ static void compact_locals(Optimizer *optimizer, LiveFunctions *live, uint32_t *
         }
 }
 
-static void optimize_function(LiveFunctions *live, IrFunction *function, uint32_t pointer_bits) {
+static void optimize_function(LiveFunctions *live, IrFunction *function, uint32_t pointer_bits, Arena *arena) {
     IrModule *module = live->module;
     Optimizer optimizer = {.module = module, .function = function, .pointer_bits = pointer_bits};
     bool changed = true;
@@ -564,14 +567,16 @@ static void optimize_function(LiveFunctions *live, IrFunction *function, uint32_
     cfg_clean(function, &optimizer.arena);
     ssa_build(module, function, &optimizer.arena);
     uint32_t capacity = function->locals.length;
-    optimizer.replacements = arena_alloc(&optimizer.arena, (size_t)capacity * sizeof *optimizer.replacements);
+    optimizer.replacements = arena_alloc(arena, (size_t)capacity * sizeof *optimizer.replacements);
     while (changed) {
+        /* Only the replacements survive a round. Drop old CFGs and value tables. */
+        arena_free(&optimizer.arena);
         changed = simplify_instructions(&optimizer);
         changed |= merge_blocks(&optimizer);
         changed |= ir_hoist_invariants(module, function, &optimizer.arena);
         /* A loop preheader can introduce new phi results. */
         while (function->locals.length > capacity)
-            optimizer.replacements = arena_grow(&optimizer.arena, optimizer.replacements, capacity,
+            optimizer.replacements = arena_grow(arena, optimizer.replacements, capacity,
                                                 &capacity, sizeof *optimizer.replacements);
         changed |= ir_eliminate_redundant(module, function, optimizer.replacements, &optimizer.arena);
     }
@@ -609,7 +614,7 @@ static int optimize_module(IrModule *module, uint32_t pointer_bits, bool interpo
     ir_inline(module, live.used, interposable_exports, error);
     if (!error->message[0]) {
         for (uint32_t index = 0; index < live.count; index++)
-            optimize_function(&live, module->symbols.data[live.order[index]].function, pointer_bits);
+            optimize_function(&live, module->symbols.data[live.order[index]].function, pointer_bits, &arena);
         for (uint32_t index = 0; index < count; index++) {
             IrSymbol *symbol = &module->symbols.data[index];
             if (live.used[index] || symbol->kind != IR_SYMBOL_FUNCTION || (symbol->flags & IR_SYMBOL_EXTERN))

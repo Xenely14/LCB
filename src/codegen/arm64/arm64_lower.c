@@ -11,14 +11,6 @@ enum { EXT_RAW, EXT_ZERO, EXT_SIGN };
 
 /* ---------------- instructions and registers ---------------- */
 
-void arm64_copy(Lowering *lowering, uint32_t destination, uint32_t source) {
-    bool is_float = mir_class(lowering->machine, destination) == MIR_FLOAT;
-    lower_emit(lowering, is_float ? ARM64_FCOPY : ARM64_COPY, 8, mir_reg(destination),
-              mir_reg(source));
-}
-
-int arm64_width(Lowering *lowering, IrType type) { return lower_bits(lowering, type) <= 32 ? 4 : 8; }
-
 /* ---------------- symbol and pool addresses ---------------- */
 
 static uint32_t emit_direct_address(Lowering *lowering, const char *label) {
@@ -197,8 +189,8 @@ static void allocate_dynamic(Lowering *lowering, uint32_t result, uint32_t size,
     uint32_t address = lower_binary_reg(lowering, ARM64_SUB, 8, SP, size);
     lower_emit(lowering, ARM64_AND, 8, mir_reg(address), mir_immediate(-(int64_t)align));
     if (lowering->compiler->windows) arm64_probe_stack(lowering, address);
-    arm64_copy(lowering, SP, address);
-    arm64_copy(lowering, result, address);
+    lower_copy(lowering, SP, address);
+    lower_copy(lowering, result, address);
 }
 
 static void lower_memory_block(Lowering *lowering, const IrInstruction *instruction) {
@@ -252,7 +244,7 @@ static int compare_flags(Lowering *lowering, const IrInstruction *instruction) {
     } else {
         IrType type = instruction->type;
         bool sign = ir_signed_order(instruction->opcode);
-        int width = arm64_width(lowering, type);
+        int width = lower_width(lowering, type);
         uint32_t left = arm64_extended(lowering, instruction->first, type, sign, width);
         uint64_t value;
         MirOperand right;
@@ -283,7 +275,7 @@ static void test_bool(Lowering *lowering, IrOperand operand) {
 
 static void select_on_flags(Lowering *lowering, const IrInstruction *instruction, int condition) {
     bool is_float = ir_type_is_float(instruction->type);
-    int width = is_float ? (instruction->type == IR_F32 ? 4 : 8) : arm64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t if_true = arm64_value(lowering, instruction->second, instruction->type);
     uint32_t if_false = arm64_value(lowering, instruction->third, instruction->type);
     uint32_t result = lower_new_reg(lowering, is_float ? MIR_FLOAT : MIR_INT);
@@ -302,7 +294,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction) {
 
 static void lower_binary(Lowering *lowering, const IrInstruction *instruction, int opcode) {
     IrType type = instruction->type;
-    int width = arm64_width(lowering, type);
+    int width = lower_width(lowering, type);
     bool swap = opcode != ARM64_SUB && ir_is_constant(instruction->first);
     IrOperand right = swap ? instruction->first : instruction->second;
     uint32_t left = arm64_value(lowering, swap ? instruction->second : instruction->first, type);
@@ -324,7 +316,7 @@ static void lower_binary(Lowering *lowering, const IrInstruction *instruction, i
 static void lower_addsub_overflow(Lowering *lowering, const IrInstruction *instruction) {
     bool add = instruction->opcode == IR_OP_UADDOF || instruction->opcode == IR_OP_SADDOF;
     bool signed_math = instruction->opcode == IR_OP_SADDOF || instruction->opcode == IR_OP_SSUBOF;
-    int width = arm64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t padding = (uint32_t)(width * 8) - lower_bits(lowering, instruction->type);
     uint32_t left = arm64_value(lowering, instruction->first, instruction->type);
     uint32_t right = arm64_value(lowering, instruction->second, instruction->type);
@@ -339,7 +331,7 @@ static void lower_addsub_overflow(Lowering *lowering, const IrInstruction *instr
 
 static void lower_shift(Lowering *lowering, const IrInstruction *instruction, int opcode,
                         int extension) {
-    int width = arm64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint32_t shifted = prepared_operand(lowering, instruction->first, instruction->type, extension,
                                        width);
     uint32_t bits = lower_bits(lowering, instruction->type);
@@ -379,7 +371,7 @@ static bool combine_binary(Lowering *lowering, const IrInstruction *first, const
     else if (binary->first == first->result && opcode != ARM64_SUB) other = binary->second;
     else return false;
 
-    int width = arm64_width(lowering, type);
+    int width = lower_width(lowering, type);
     if (first->opcode == IR_OP_MUL) {
         if (opcode != ARM64_ADD && opcode != ARM64_SUB) return false;
         uint32_t left = arm64_value(lowering, first->first, type);
@@ -436,7 +428,7 @@ uint32_t arm64_bit_operation_value(Lowering *lowering, int opcode, uint32_t valu
 
 static void lower_bit_operation(Lowering *lowering, const IrInstruction *instruction) {
     uint32_t bits = lower_bits(lowering, instruction->type);
-    int width = instruction->opcode == IR_OP_BSWAP ? 8 : arm64_width(lowering, instruction->type);
+    int width = instruction->opcode == IR_OP_BSWAP ? 8 : lower_width(lowering, instruction->type);
     uint32_t value = arm64_extended(lowering, instruction->first, instruction->type, false, width);
     set_result(lowering, instruction, arm64_bit_operation_value(lowering, instruction->opcode, value, bits));
 }
@@ -451,30 +443,23 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
     case IR_OP_ZEXT:
     case IR_OP_SEXT:
         result = arm64_extended(lowering, instruction->first, from, instruction->opcode == IR_OP_SEXT,
-                                arm64_width(lowering, to));
+                                lower_width(lowering, to));
         break;
     case IR_OP_INTTOPTR: result = arm64_extended(lowering, instruction->first, from, false, 8); break;
     case IR_OP_TRUNC:
     case IR_OP_PTRTOINT: result = arm64_value(lowering, instruction->first, from); break;
     case IR_OP_BITCAST:
         operand = arm64_value(lowering, instruction->first, from);
-        if (lower_class(from) == lower_class(to)) { /* same register file: nothing to do */
-            result = operand;
-            break;
-        }
         result = lower_new_reg(lowering, lower_class(to));
-        width = ir_type_is_float(from) ? (from == IR_F32 ? 4 : 8) : arm64_width(lowering, from);
+        width = lower_width(lowering, from);
         lower_emit(lowering, ARM64_FMOV, width, mir_reg(result), mir_reg(operand));
         break;
     case IR_OP_FPEXT:
-        operand = arm64_value(lowering, instruction->first, from);
-        result = lower_new_reg(lowering, MIR_FLOAT);
-        lower_emit(lowering, ARM64_FCVT_FPEXT, 8, mir_reg(result), mir_reg(operand));
-        break;
     case IR_OP_FPTRUNC:
         operand = arm64_value(lowering, instruction->first, from);
         result = lower_new_reg(lowering, MIR_FLOAT);
-        lower_emit(lowering, ARM64_FCVT_FPTRUNC, 4, mir_reg(result), mir_reg(operand));
+        lower_emit(lowering, to == IR_F64 ? ARM64_FCVT_FPEXT : ARM64_FCVT_FPTRUNC,
+                   to == IR_F64 ? 8 : 4, mir_reg(result), mir_reg(operand));
         break;
     case IR_OP_SITOFP:
     case IR_OP_UITOFP: {
@@ -491,7 +476,7 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
     }
     default: { /* fptosi, fptoui: rounds toward zero, matching the IR's own semantics */
         bool is_signed = instruction->opcode == IR_OP_FPTOSI;
-        int dest_width = arm64_width(lowering, to);
+        int dest_width = lower_width(lowering, to);
         int opcode;
         operand = arm64_value(lowering, instruction->first, from);
         result = lower_new_reg(lowering, MIR_INT);
@@ -588,7 +573,7 @@ static void lower_fence(Lowering *lowering, const IrInstruction *instruction) {
 /* Use physical registers between the exclusive load and store so register
  * allocation cannot insert memory accesses into the reservation window. */
 static void lower_atomic_rmw(Lowering *lowering, const IrInstruction *instruction, int alu_opcode) {
-    int width = arm64_width(lowering, instruction->type);
+    int width = lower_width(lowering, instruction->type);
     uint64_t size = lower_bits(lowering, instruction->type) / 8;
     uint32_t address = arm64_address(lowering, instruction->first);
     uint32_t value = arm64_value(lowering, instruction->second, instruction->type);
@@ -598,14 +583,14 @@ static void lower_atomic_rmw(Lowering *lowering, const IrInstruction *instructio
     uint32_t retry_block = lower_new_block(lowering), done_block = lower_new_block(lowering);
     uint32_t attempt = X1;
 
-    arm64_copy(lowering, X0, address);
-    arm64_copy(lowering, X1, value);
+    lower_copy(lowering, X0, address);
+    lower_copy(lowering, X1, value);
     lower_jump(lowering, (int64_t)retry_block);
     lowering->block = retry_block;
     lower_emit(lowering, load_opcode, width, mir_reg(X3), mir_memory(X0, 0));
     if (alu_opcode >= 0) {
         attempt = X2;
-        arm64_copy(lowering, attempt, X3);
+        lower_copy(lowering, attempt, X3);
         lower_emit(lowering, alu_opcode, width, mir_reg(attempt), mir_reg(X1));
     }
     lower_emit(lowering, store_opcode, width, mir_memory(X0, 0), mir_reg(attempt));
@@ -630,9 +615,9 @@ static void lower_cmpxchg(Lowering *lowering, const IrInstruction *instruction) 
     uint32_t retry_block = lower_new_block(lowering), store_block = lower_new_block(lowering),
              mismatch_block = lower_new_block(lowering), done_block = lower_new_block(lowering);
 
-    arm64_copy(lowering, X0, address);
-    arm64_copy(lowering, X1, expected);
-    arm64_copy(lowering, X2, new_value);
+    lower_copy(lowering, X0, address);
+    lower_copy(lowering, X1, expected);
+    lower_copy(lowering, X2, new_value);
     lower_jump(lowering, (int64_t)retry_block);
 
     lowering->block = retry_block;
@@ -680,7 +665,7 @@ static void lower_tls_address(Lowering *lowering, const IrInstruction *instructi
     if (lowering->compiler->macos) {
         uint32_t descriptor = got_value(lowering, asm_symbol_name(lowering->compiler, symbol->name), MIR_TLVP);
         uint32_t resolver = arm64_load(lowering, descriptor, 8, MIR_INT);
-        arm64_copy(lowering, X0, descriptor);
+        lower_copy(lowering, X0, descriptor);
         arm64_emit_call(lowering, mir_reg(resolver), MIR_BIT(X0));
         set_result(lowering, instruction, X0);
         return;
@@ -715,30 +700,13 @@ static void branch_case(Lowering *lowering, uint32_t value, uint32_t bits,
     lower_branch_out(lowering, span ? ARM64_LS : ARM64_EQ, target);
 }
 
-static void lower_branch(Lowering *lowering, const IrInstruction *instruction) {
-    uint64_t value;
-    if (integer_constant(lowering->compiler, instruction->first, &value)) {
-        lower_jump(lowering, mir_pending_block((value & 1) ? instruction->second : instruction->third));
-        return;
-    }
-    test_bool(lowering, instruction->first);
-    lower_flag_branch(lowering, ARM64_NE, mir_pending_block(instruction->second),
-                      mir_pending_block(instruction->third));
-}
-
 /* ---------------- instruction dispatch ---------------- */
 
 static void lower_instruction(Lowering *lowering, const IrInstruction *instruction, bool in_entry) {
     if (lowering->compiler->wide_integer && lower_wide(lowering, instruction)) return;
-    if (ir_is_comparison(instruction->opcode)) {
-        lower_compare(lowering, instruction);
-        return;
-    }
-    if (ir_is_cast(instruction->opcode)) {
-        lower_convert(lowering, instruction);
-        return;
-    }
-    switch (instruction->opcode) {
+    if (ir_is_comparison(instruction->opcode)) lower_compare(lowering, instruction);
+    else if (ir_is_cast(instruction->opcode)) lower_convert(lowering, instruction);
+    else switch (instruction->opcode) {
     case IR_OP_ADD: lower_binary(lowering, instruction, ARM64_ADD); break;
     case IR_OP_SUB: lower_binary(lowering, instruction, ARM64_SUB); break;
     case IR_OP_MUL: lower_binary(lowering, instruction, ARM64_MUL); break;
@@ -774,7 +742,7 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
         set_result(lowering, instruction, arm64_value(lowering, instruction->first, instruction->type));
         break;
     case IR_OP_SELECT: lower_select(lowering, instruction); break;
-    case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, ARM64_LEA, allocate_dynamic); break;
+    case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, allocate_dynamic); break;
     case IR_OP_LOAD: lower_load(lowering, instruction); break;
     case IR_OP_STORE: lower_store(lowering, instruction); break;
     case IR_OP_TLSADDR: lower_tls_address(lowering, instruction); break;
@@ -785,8 +753,11 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
     case IR_OP_ELEMPTR:
     case IR_OP_PTRADD: set_result(lowering, instruction, element_pointer(lowering, instruction)); break;
     case IR_OP_CALL: arm64_call(lowering, instruction); break;
-    case IR_OP_JMP: lower_jump(lowering, mir_pending_block(instruction->second)); break;
-    case IR_OP_BR: lower_branch(lowering, instruction); break;
+    case IR_OP_BR:
+        test_bool(lowering, instruction->first);
+        lower_flag_branch(lowering, ARM64_NE, mir_pending_block(instruction->second),
+                          mir_pending_block(instruction->third));
+        break;
     case IR_OP_SWITCH: lower_switch(lowering, instruction, 32, branch_case); break;
     case IR_OP_RET: arm64_return(lowering, instruction); break;
     case IR_OP_VASTART: arm64_vastart(lowering, instruction); break;
@@ -812,7 +783,7 @@ static bool conditional_increment(Lowering *lowering, const IrInstruction *compa
     bool increment_false = select->third == add->result && select->second == add->first;
     if (!increment_true && !increment_false) return false;
     base = arm64_value(lowering, add->first, add->type);
-    width = arm64_width(lowering, add->type);
+    width = lower_width(lowering, add->type);
     condition = compare_flags(lowering, comparison);
     result = lower_new_reg(lowering, MIR_INT);
     lower_emit(lowering, ARM64_CINC, width, mir_reg(result), mir_reg(base))->condition =

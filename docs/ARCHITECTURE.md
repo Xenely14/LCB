@@ -46,6 +46,13 @@ its helpers `cfg.c`, `ssa.c`, `fold.c`, `inline.c`, `licm.c`, `gvn.c`):
 - The loop pass can insert a preheader and split a phi's incoming values
   when several edges enter from outside the loop. Value numbering can
   reuse an existing phi when each incoming edge computes the same expression.
+- Value numbering reuses ordinary loads within one memory version. Stores,
+  calls, inline assembly, atomic or volatile operations and control-flow
+  joins invalidate that version. A load can also reuse the local value of
+  the last ordinary store in its block at the same address and type.
+- Automatic inlining counts the expanded body. The limit is 24 instructions,
+  or 256 for a private function called once. Explicit `inline` bypasses
+  the size limits. Recursive calls stay out of line.
 - ABI classification uses the original IR type. On x86-64 System V, wide integers occupy two integer registers or one 16-byte-aligned stack slot.
 
 The inliner appends each callee's locals as a contiguous range. A single
@@ -64,7 +71,8 @@ addresses. See the [stack reuse test](../tests/run/inline_frame.ir) and the
 
 The verifier and optimizer share `ir_predecessors`. The verifier checks
 all blocks, including unreachable ones, and only needs the table for phis.
-The optimizer requests reachable blocks in reverse postorder. When a chain
+The optimizer reuses the reachability walk to lay out blocks in reverse
+postorder. It skips copying blocks already in that order. When a chain
 of jumps collapses, the surviving head supplies the new predecessor index
 for every merged block. All phi inputs are renumbered together.
 
@@ -230,6 +238,17 @@ stores addends in the output section bytes and ELF64 in each relocation.
 The object writer and the linker share the file header and symbol encoders.
 
 ## Linking
+
+`src/files.c` reads regular files into a buffer sized from the open file.
+Streams and growing files can extend it. The COFF reader reserves space for
+sections, symbols and relocations using the counts in the input tables.
+
+On Windows, rebuilding a writable, replaceable EXE or DLL with one hard
+link normally writes a sibling temporary file and renames it over the old
+image. This avoids the cost of truncating a recently built image. The new
+file gets its own identity and inherits directory permissions. Multiple
+hard links, reparse points, read-only files and special attributes keep
+the direct-write path and its usual permission checks.
 
 ELF, Mach-O and PE share `LinkObject`. Input metadata and section maps live
 in the link arena. Each object owns its section byte buffers. A symbol maps

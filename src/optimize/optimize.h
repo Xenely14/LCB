@@ -48,7 +48,7 @@ bool ir_hoist_invariants(IrModule *module, IrFunction *function, Arena *arena);
 
 /* ---------------- redundant computations (gvn.c) ---------------- */
 
-/* Replaces a pure instruction with an earlier one computing the same value,
+/* Replaces a pure instruction or plain load with an earlier one computing the same value,
  * when that earlier one dominates it (see gvn.c for exactly which opcodes and
  * operands count as "the same"). replacements is the optimizer's own local ->
  * value map, the same one simplify_instructions uses; arena is scratch space,
@@ -74,9 +74,6 @@ typedef struct {
 
 void cfg_build(Cfg *cfg, const IrFunction *function, Arena *arena);
 void cfg_dominators(Cfg *cfg, uint32_t block_count, Arena *arena);
-
-/* If blocks were merged, owner gives each removed block its surviving head. */
-void cfg_remove_blocks(IrFunction *function, const uint8_t *keep, const uint32_t *owner, Arena *arena);
 
 /* Drop phi inputs as branches fold, then remove unreachable blocks. */
 bool cfg_revisit(Cfg *cfg, IrFunction *function, uint32_t block);
