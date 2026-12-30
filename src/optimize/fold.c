@@ -279,6 +279,16 @@ IrOperand fold_instruction(IrModule *module, IrFunction *function,
 
     switch (opcode) {
     case IR_OP_COPY: return instruction->first;
+    case IR_OP_LOAD: {
+        /* Only a direct read of a private constant has a fixed value.
+         * Keep observable loads, reinterpreted bytes and linker-defined data. */
+        const IrSymbol *s = ir_symbol_operand(module, instruction->first);
+        if (!s || s->flags != IR_SYMBOL_CONSTANT || s->section || s->type != instruction->type ||
+            (instruction->flags & IR_FLAG_VOLATILE) || !s->initializer) return IR_NONE;
+        const IrInitializer *init = s->initializer;
+        if (init->kind == IR_INITIALIZER_ZERO) return ir_zero_constant(module, s->type);
+        return init->kind == IR_INITIALIZER_VALUE && !init->offset ? init->value : IR_NONE;
+    }
     case IR_OP_PHI: return fold_phi(function, instruction);
     case IR_OP_SELECT:
         if (number(module, instruction->first, &value))

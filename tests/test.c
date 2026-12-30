@@ -451,6 +451,34 @@ static void check_target_diagnostics(void) {
     }
 }
 
+static void check_constant_loads(void) {
+    const char source[] =
+        "const i32 $count = 37\nconst i32 $empty = zero\n"
+        "const f32 $scale = 1.5\nexport const i32 $public = 3\ndata i32 $state = 4\n"
+        "export fn i32 $sum() {\n@entry:\n"
+        "  %x = load i32 $count\n  %y = load i32 $empty\n"
+        "  %n = add i32 %x, %y\n  %r = add i32 %n, 5\n  ret %r\n}\n"
+        "export fn f32 $scaled() {\n@entry:\n"
+        "  %f = load f32 $scale\n  %r = fmul f32 %f, 4.0\n  ret %r\n}\n"
+        "export fn i32 $read() {\n@entry:\n"
+        "  %v = load volatile i32 $count\n  %p = load i32 $public\n"
+        "  %s = load i32 $state\n  %r = add i32 %p, %s\n  ret %r\n}\n"
+        "export fn i8 $byte() {\n@entry:\n  %b = load i8 $count\n  ret %b\n}\n";
+    IrError error = {0};
+    IrModule *module = ir_parse(source, sizeof source - 1, &error);
+    size_t length;
+    char *text = module && ir_verify(module, &error) && ir_optimize(module, &error) &&
+                 ir_verify(module, &error) ? ir_print(module, &length) : NULL;
+    if (!text || !strstr(text, "ret 42\n") || !strstr(text, "ret 6.0\n") ||
+        !strstr(text, "load volatile i32 $count") || !strstr(text, "load i8 $count") ||
+        !strstr(text, "load i32 $state") || !strstr(text, "load i32 $public")) {
+        fprintf(stderr, "constant load folding: %s\n", text ? text : error.message);
+        failures++;
+    }
+    free(text);
+    ir_module_free(module);
+}
+
 static void check_load_reuse(void) {
     const char source[] =
         "extern fn $touch(ptr)\n"
@@ -655,6 +683,7 @@ int main(int argc, char **argv) {
     check_elf_relocations(IR_TARGET_X86_32_LINUX);
     check_elf_relocations(IR_TARGET_X86_64_LINUX);
     check_coff_relocations();
+    check_constant_loads();
     check_load_reuse();
     check_function_emission();
     check_atomic_api();
