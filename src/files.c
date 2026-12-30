@@ -79,11 +79,17 @@ bool write_link_output(const char *path, const char *image, size_t length, bool 
         int n = snprintf(tmp, sizeof tmp, "%s.%lu.tmp", path, GetCurrentProcessId());
         FILE *file = n > 0 && n < MAX_PATH ? fopen(tmp, "wbx") : NULL;
         if (file) {
-            if (write_bytes(file, path, image, length) && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING))
-                return true;
+            bool written = write_bytes(file, path, image, length);
+            // A just-exited process can briefly keep its image mapped.
+            for (int i = 0; written && i < 4; i++) {
+                if (MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) return true;
+                DWORD error = GetLastError();
+                if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED &&
+                    error != ERROR_USER_MAPPED_FILE) break;
+                if (i < 3) Sleep(1u << i);
+            }
             remove(tmp);
-            fprintf(stderr, "error: cannot replace %s\n", path);
-            return false;
+            return written && write_output(path, image, length);
         }
     }
     return write_output(path, image, length);
