@@ -67,7 +67,7 @@ static void print_float(Printer *printer, double value) {
     char *point;
     int precision;
     if (value != value) {
-        print_string(printer, "nan");
+        print_string(printer, signbit(value) ? "-nan" : "nan");
         return;
     }
     if (value > 1.7976931348623157e308 || value < -1.7976931348623157e308) {

@@ -354,7 +354,7 @@ static IrOperand parse_value(Parser *parser) {
             constant.kind = IR_CONSTANT_NULL;
         } else if (is_word(parser, "inf") || is_word(parser, "nan")) {
             constant.kind = IR_CONSTANT_FLOAT;
-            constant.float_value = is_word(parser, "inf") ? HUGE_VAL : (double)NAN;
+            constant.float_value = is_word(parser, "inf") ? HUGE_VAL : fabs(NAN);
             advance(parser);
         } else if (accept_word(parser, "sizeof")) {
             constant.kind = IR_CONSTANT_SIZEOF;

@@ -68,7 +68,7 @@ Built-in types: `:str` = `struct { ptr, isize }` and `:va_list` (its size depend
 | Form | What it is |
 |---|---|
 | `42`, `-7`, `0xff`, `0b1010` | integers |
-| `1.5`, `1e10`, `0x1.8p1`, `inf`, `nan` | floating point |
+| `1.5`, `1e10`, `0x1.8p1`, `inf`, `nan`, `-nan` | floating point. The NaN sign is observable via `bitcast`. |
 | `true`, `false`, `null` | `i1` and the null pointer |
 | `$name` | address of a symbol |
 | `sizeof T`, `alignof T`, `offsetof :T N` | computed by the backend for the platform |

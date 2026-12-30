@@ -100,6 +100,20 @@ static void check_builder_names(void) {
     free(text);
 }
 
+static void check_float_literals(void) {
+    const char source[] = "data [6 x f64] $values = [0.0, -0.0, inf, -inf, nan, -nan]\n";
+    IrError error = {0};
+    IrModule *module = ir_parse(source, sizeof source - 1, &error);
+    size_t length;
+    char *text = module ? ir_print(module, &length) : NULL;
+    if (!text || !strstr(text, "[0.0, -0.0, inf, -inf, nan, -nan]")) {
+        fprintf(stderr, "float literal signs changed: %s\n", text ? text : error.message);
+        failures++;
+    }
+    free(text);
+    ir_module_free(module);
+}
+
 static void check_formatting(void) {
     Arena arena = {0};
     Buffer buffer = {0};
@@ -636,6 +650,7 @@ int main(int argc, char **argv) {
     check_arm64_moves();
     check_x86_addressing();
     check_formatting();
+    check_float_literals();
     check_section_names();
     check_elf_relocations(IR_TARGET_X86_32_LINUX);
     check_elf_relocations(IR_TARGET_X86_64_LINUX);

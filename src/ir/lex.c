@@ -130,7 +130,7 @@ static void lex_number(Lexer *lexer, Token *token) {
             (memcmp(lexer->position, "inf", 3) == 0 || memcmp(lexer->position, "nan", 3) == 0) &&
             !is_name(peek(lexer, 3))) {
             token->kind = TOKEN_FLOAT;
-            token->float_value = lexer->position[0] == 'i' ? -HUGE_VAL : (double)NAN;
+            token->float_value = lexer->position[0] == 'i' ? -HUGE_VAL : -fabs(NAN);
             lexer->position += 3;
             return;
         }

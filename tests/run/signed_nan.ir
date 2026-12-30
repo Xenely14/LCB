@@ -1,0 +1,19 @@
+# The sign of a NaN literal survives parsing and constant deduplication.
+# Output:
+
+export fn i32 $main() {
+@entry:
+  %pos64 = bitcast f64 nan to i64
+  %neg64 = bitcast f64 -nan to i64
+  %pos32 = bitcast f32 nan to i32
+  %neg32 = bitcast f32 -nan to i32
+  %a = sge i64 %pos64, 0
+  %b = slt i64 %neg64, 0
+  %c = sge i32 %pos32, 0
+  %d = slt i32 %neg32, 0
+  %ok64 = and i1 %a, %b
+  %ok32 = and i1 %c, %d
+  %ok = and i1 %ok64, %ok32
+  %status = select i32 %ok, 0, 1
+  ret %status
+}
