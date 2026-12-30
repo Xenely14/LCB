@@ -1,6 +1,5 @@
 /* Prints a module back as IR text (canonical form). */
 #include <locale.h>
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +66,10 @@ static void print_float(Printer *printer, double value) {
     char *point;
     int precision;
     if (value != value) {
-        print_string(printer, signbit(value) ? "-nan" : "nan");
+        /* FreeBSD's signbit can introduce a link-time dependency on libm. */
+        uint64_t bits;
+        memcpy(&bits, &value, sizeof bits);
+        print_string(printer, bits >> 63 ? "-nan" : "nan");
         return;
     }
     if (value > 1.7976931348623157e308 || value < -1.7976931348623157e308) {
