@@ -16,6 +16,7 @@ enum {
     IMAGE_FILE_MACHINE_I386 = 0x014c,
     IMAGE_FILE_MACHINE_AMD64 = 0x8664,
     IMAGE_FILE_MACHINE_ARM64 = 0xaa64,
+    IMAGE_SUBSYSTEM_WINDOWS_GUI = 2,
     IMAGE_SUBSYSTEM_WINDOWS_CUI = 3,
     IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE = 0x0040,
     IMAGE_DLLCHARACTERISTICS_NX_COMPAT = 0x0100,
@@ -97,6 +98,10 @@ static void report_unresolved(PeLinker *linker, const char *name, bool import) {
     linker->error = arena_printf(linker->arena, "unresolved PE %s %s", import ? "import" : "symbol", name);
 }
 
+static uint64_t contribution_size(const ObjSection *s) {
+    return s->flags & OBJ_SECTION_NOBITS ? s->nobits_size : s->data.length;
+}
+
 static const char *select_comdats(PeLinker *linker, Object *object) {
     uint32_t index;
     for (index = 0; index < object->sections.length; index++) {
@@ -105,15 +110,19 @@ static const char *select_comdats(PeLinker *linker, Object *object) {
         const PeSymbol *kept;
         const Object *previous;
         uint32_t previous_section;
-        if (!comdat || comdat->selection != OBJ_COMDAT_ANY || !comdat->key) continue;
+        if (!comdat || !comdat->key ||
+            (comdat->selection != OBJ_COMDAT_ANY && comdat->selection != OBJ_COMDAT_SAME_SIZE)) continue;
         kept = pe_symbol_lookup(linker, comdat->key);
         if (!kept || !kept->defined) continue;
         previous = &linker->objects.data[kept->object_index].object;
         previous_section = previous->symbols.data[kept->symbol_index].section;
         if (previous_section < previous->sections.length) {
-            const ObjComdat *other = previous->sections.data[previous_section].comdat;
-            if (other && other->selection == OBJ_COMDAT_ANY && other->key && !strcmp(other->key, comdat->key))
-                section->flags |= OBJ_SECTION_DISCARDED;
+            const ObjSection *prior = &previous->sections.data[previous_section];
+            const ObjComdat *other = prior->comdat;
+            if (!other || other->selection != comdat->selection || !other->key || strcmp(other->key, comdat->key)) continue;
+            if (comdat->selection == OBJ_COMDAT_SAME_SIZE && contribution_size(section) != contribution_size(prior))
+                return arena_printf(linker->arena, "COMDAT size mismatch for %s", comdat->key);
+            section->flags |= OBJ_SECTION_DISCARDED;
         }
     }
     for (index = 0; index < object->sections.length; index++) {
@@ -166,6 +175,8 @@ static void merge_object_symbols(PeLinker *linker, uint32_t object_index) {
         if (symbol->defined) {
             const LinkObject *previous = &linker->objects.data[symbol->object_index];
             const ObjSymbol *old = &previous->object.symbols.data[symbol->symbol_index];
+            /* MinGW can emit the same absolute weak fallback in several objects. */
+            if (obj_symbol->section == OBJ_ABS && old->section == OBJ_ABS && old->offset == obj_symbol->offset) continue;
             if (obj_symbol->section == OBJ_COMMON) {
                 if (old->section != OBJ_COMMON || old->size >= obj_symbol->size) continue;
             } else if (old->section != OBJ_COMMON) {
@@ -227,6 +238,9 @@ void pe_linker_add_object(PeLinker *linker, const char *name, const char *data, 
 
 void pe_linker_add_archive(PeLinker *linker, const char *name, const char *data, size_t length) {
     if (!linker->error) linker->error = ar_add(&linker->archives, linker->arena, name, data, length);
+    if (linker->error) return;
+    Archive *archive = &linker->archives.inputs.data[linker->archives.inputs.length - 1];
+    implib_index(&linker->import_index, archive, linker->target);
 }
 
 void pe_linker_add_dll(PeLinker *linker, const char *name, const char *data, size_t length) {
@@ -238,9 +252,20 @@ void pe_linker_add_dll(PeLinker *linker, const char *name, const char *data, siz
     VECTOR_PUSH(linker->arena, linker->libraries, library);
 }
 
+/* The MinGW CRT iterates a pointer list between -1 and NULL sentinels.
+ * The empty definitions in libgcc are fallbacks for non-collecting linkers. */
+static int startup_list(const char *name) {
+    if (*name != '_') return -1;
+    if (!strncmp(name, "___", 3)) name++;
+    if (!strcmp(name, "__CTOR_LIST__")) return 0;
+    if (!strcmp(name, "__DTOR_LIST__")) return 1;
+    return -1;
+}
+
 static bool pe_definition_needed(void *context, const char *name, const char *comdat) {
     (void)comdat;
-    if (!strncmp(name, "__imp_", 6)) return false;
+    if (startup_list(name) >= 0) return false;
+    /* MinGW runtime helpers can define __imp_ variables in ordinary .data. */
     const PeSymbol *requested = pe_symbol_lookup(context, name);
     return requested && requested->search_archive && !requested->defined;
 }
@@ -261,31 +286,6 @@ static PeDll *dll_find_or_create(PeLinker *linker, const char *name) {
         slot->value = linker->dlls.length;
     }
     return &linker->dlls.data[slot->value - 1];
-}
-
-typedef struct {
-    Map names;
-    VECTOR(ImportRecord) records;
-} ImportIndex;
-
-/* Keep the first matching record in archive and member order. */
-static void index_import_records(const PeLinker *linker, Arena *arena, ImportIndex *index) {
-    uint32_t archive_index;
-    for (archive_index = 0; archive_index < linker->archives.inputs.length; archive_index++) {
-        const Archive *archive = &linker->archives.inputs.data[archive_index];
-        uint32_t member_index;
-        for (member_index = 0; member_index < archive->members.length; member_index++) {
-            const ArchiveMember *member = &archive->members.data[member_index];
-            ImportRecord record;
-            if (!implib_is_record(member->data, member->length)) continue;
-            if (implib_read(&record, member->data, member->length) ||
-                record.pe32 != linker->pe32 || record.arm64 != linker->arm64) continue;
-            MapSlot *slot = map_name(arena, &index->names, record.name);
-            if (slot->value) continue;
-            VECTOR_PUSH(arena, index->records, record);
-            slot->value = index->records.length;
-        }
-    }
 }
 
 static bool find_import_record(const PeLinker *linker, const ImportIndex *index,
@@ -340,13 +340,10 @@ static bool queue_alternates(void *context) {
 }
 
 void pe_linker_resolve(PeLinker *linker) {
-    Arena scratch = {0};
-    ImportIndex index = {0};
     uint32_t symbol_index;
     if (linker->error) return;
     ArchiveResolver resolver = {linker, pe_definition_needed, pe_pull_member, queue_alternates};
     ar_pull(&linker->archives, linker->target, &resolver);
-    if (!linker->error) index_import_records(linker, &scratch, &index);
     for (symbol_index = 0; symbol_index < linker->symbols.length && !linker->error; symbol_index++) {
         const PeSymbol *symbol = &linker->symbols.data[symbol_index];
         const char *bare_name;
@@ -359,7 +356,7 @@ void pe_linker_resolve(PeLinker *linker) {
             ImportRecord record;
             PeDll *dll;
             PeImport import = {0};
-            if (!find_import_record(linker, &index, bare_name, &record)) {
+            if (!find_import_record(linker, &linker->import_index, bare_name, &record)) {
                 if (indirect && !symbol->alternate) report_unresolved(linker, bare_name, true);
                 continue;
             }
@@ -375,7 +372,6 @@ void pe_linker_resolve(PeLinker *linker) {
         if (!indirect && linker->imports.data[found - 1].record.type == IMPLIB_CODE)
             linker->imports.data[found - 1].needs_thunk = true;
     }
-    arena_free(&scratch);
 }
 
 void pe_linker_free(PeLinker *linker) {
@@ -424,6 +420,7 @@ typedef struct {
     uint32_t idata_section, thunk_section;
     size_t import_offset, import_size, iat_offset, iat_size;
     uint32_t pdata_section, edata_section, reloc_section, common_section;
+    size_t pdata_size;
     bool relocatable_image;
     uint32_t tls_section, tls_index_section, tls_directory_section;
     uint64_t tls_index_offset, tls_directory_offset;
@@ -431,6 +428,7 @@ typedef struct {
     uint32_t safe_seh_section, safe_handler_count, load_config_section, load_config_size;
     uint64_t safe_seh_offset, load_config_offset;
     bool supplied_load_config;
+    uint32_t startup[2]; /* one-based output section numbers for .ctors and .dtors */
 } PeLayout;
 
 typedef struct {
@@ -470,11 +468,36 @@ static int compare_contributions(const void *left, const void *right) {
     return (first->section > second->section) - (first->section < second->section);
 }
 
+/* GCC emits both .text$foo and .text.startup.foo, including matching
+ * unwind records. Group those before the PE section name is truncated. */
+static const char *output_name(Arena *arena, const char *name) {
+    static const char *const groups[] = {
+        ".text", ".pdata", ".xdata", ".ctors", ".dtors", ".data", ".rdata", ".bss"
+    };
+    const char *suffix = strchr(name, '$');
+    for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+        size_t n = strlen(groups[i]);
+        if (!strncmp(name, groups[i], n) && (name[n] == '.' || name[n] == '$')) return groups[i];
+    }
+    return suffix ? arena_strndup(arena, name, (size_t)(suffix - name)) : name;
+}
+
 /* COFF orders contributions by the full name and drops the $ suffix from
  * the output name. Record each contribution's local offset for its fixups. */
 static const char *merge_sections(PeLayout *layout) {
     VECTOR(PeContribution) inputs = {0};
     uint32_t object_index, index;
+    unsigned width = pe_pointer_size(layout->linker);
+    for (index = 0; index < layout->linker->symbols.length; index++) {
+        const PeSymbol *sym = &layout->linker->symbols.data[index];
+        int list = startup_list(sym->name);
+        if (list < 0 || !sym->referenced || sym->defined || layout->startup[list]) continue;
+        PeSection *out = pe_out_section(layout, list ? ".dtors" : ".ctors",
+                                       IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ, width);
+        layout->startup[list] = layout->sections.length;
+        buffer_zero(&out->bytes, width);
+        write_pe_pointer(layout->linker, &out->bytes, 0, UINT64_MAX);
+    }
     for (object_index = 0; object_index < layout->linker->objects.length; object_index++) {
         LinkObject *link_object = &layout->linker->objects.data[object_index];
         Object *object = &link_object->object;
@@ -494,10 +517,11 @@ static const char *merge_sections(PeLayout *layout) {
         PeContribution input = inputs.data[index];
         LinkObject *link_object = &layout->linker->objects.data[input.object];
         const ObjSection *section = &link_object->object.sections.data[input.section];
-        const char *name = section->name, *suffix = strchr(name, '$');
+        const char *name = section->name;
+        const char *group = output_name(layout->linker->arena, name);
         uint32_t characteristics;
         PeSection *out;
-        bool pdata = coff_section_named(name, ".pdata");
+        bool pdata = !strcmp(group, ".pdata");
         bool tls = (section->flags & OBJ_SECTION_TLS) != 0;
         bool nobits = (section->flags & OBJ_SECTION_NOBITS) != 0;
         if (layout->linker->pe32 && pdata) return "PE32 exception metadata is not supported yet";
@@ -509,7 +533,6 @@ static const char *merge_sections(PeLayout *layout) {
         if (!layout->tls_directory_symbol && !strncmp(name, ".CRT$XL", 7) &&
             strcmp(name, ".CRT$XLA") > 0 && strcmp(name, ".CRT$XLZ") < 0) {
             uint32_t relocation;
-            unsigned width = pe_pointer_size(layout->linker);
             uint8_t kind = layout->linker->pe32 ? OBJ_REL_ABS32 : OBJ_REL_ABS64;
             if (nobits || section->data.length % width || section->relocs.length != section->data.length / width)
                 return "invalid PE TLS callback section";
@@ -523,8 +546,7 @@ static const char *merge_sections(PeLayout *layout) {
         }
         if (pdata && (nobits || section->data.length % pe_runtime_function_size(layout->linker)))
             return "invalid PE runtime function table";
-        if (suffix) name = arena_strndup(layout->linker->arena, name, (size_t)(suffix - name));
-        if (tls) name = ".tls";
+        name = tls ? ".tls" : group;
         characteristics = IMAGE_SCN_MEM_READ;
         if (section->flags & OBJ_SECTION_EXEC) characteristics |= IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_CNT_CODE;
         else characteristics |= nobits && !tls ? IMAGE_SCN_CNT_UNINITIALIZED_DATA : IMAGE_SCN_CNT_INITIALIZED_DATA;
@@ -541,13 +563,18 @@ static const char *merge_sections(PeLayout *layout) {
             out->nobits_size += section->nobits_size;
         } else {
             /* The exception directory is a packed array of DWORD triples. */
-            if (!pdata)
+            bool list = layout->startup[0] == link_object->section_output[input.section] + 1 ||
+                        layout->startup[1] == link_object->section_output[input.section] + 1;
+            if (list && section->data.length % width) return "invalid PE startup list";
+            if (!pdata && !list)
                 buffer_align(&out->bytes, section->align);
             link_object->section_address[input.section] = out->bytes.length;
             if (nobits) buffer_zero(&out->bytes, (size_t)section->nobits_size);
             else buffer_put(&out->bytes, section->data.data, section->data.length);
         }
     }
+    for (index = 0; index < 2; index++)
+        if (layout->startup[index]) buffer_zero(&layout->sections.data[layout->startup[index] - 1].bytes, width);
     return NULL;
 }
 
@@ -717,6 +744,11 @@ static bool resolve_symbol_address(PeLayout *layout, uint32_t object_index, uint
                 address->value = indirect ? import->iat_rva : import->thunk_rva;
                 return true;
             }
+            int list = startup_list(name);
+            if (list >= 0 && layout->startup[list]) {
+                address->value = address->section_rva = layout->sections.data[layout->startup[list] - 1].rva;
+                return true;
+            }
             if (layout->tls_index_section != PELINK_NO_SLOT && !strcmp(name, pe_tls_index_name(layout->linker))) {
                 address->section_rva = layout->sections.data[layout->tls_index_section].rva;
                 address->value = address->section_rva + layout->tls_index_offset;
@@ -778,13 +810,26 @@ static bool resolve_symbol_address(PeLayout *layout, uint32_t object_index, uint
     }
     {
         const LinkObject *object = &layout->linker->objects.data[object_index];
-        uint32_t section_index = object->section_output[obj_symbol->section];
+        uint32_t section = obj_symbol->section;
+        if (object->section_output[section] == PELINK_NO_SLOT) {
+            /* GNU jump tables may reference the section symbol, not the
+             * exported function. Keep the section-relative addend. */
+            const ObjSection *source = &object->object.sections.data[section];
+            const char *key = source->comdat ? source->comdat->key : NULL;
+            const PeSymbol *kept = key ? pe_symbol_lookup(layout->linker, key) : NULL;
+            if (kept && kept->defined && !strcmp(source->name, obj_symbol->name)) {
+                object = &layout->linker->objects.data[kept->object_index];
+                section = object->object.symbols.data[kept->symbol_index].section;
+            }
+        }
+        uint32_t section_index = section < object->object.sections.length ? object->section_output[section] : PELINK_NO_SLOT;
         if (section_index == PELINK_NO_SLOT) {
-            layout->linker->error = "PE relocation refers to a local symbol in a discarded COMDAT";
+            layout->linker->error = arena_printf(layout->linker->arena,
+                "PE relocation refers to a local symbol in a discarded COMDAT: %s (%s)", obj_symbol->name, object->name);
             return false;
         }
         address->section_rva = layout->sections.data[section_index].rva;
-        address->value = object->section_address[obj_symbol->section] + obj_symbol->offset;
+        address->value = object->section_address[section] + obj_symbol->offset;
     }
     return true;
 }
@@ -1053,18 +1098,27 @@ static const char *sort_runtime_functions(PeLayout *layout) {
     if (layout->pdata_section == PELINK_NO_SLOT) return NULL;
     table = &layout->sections.data[layout->pdata_section].bytes;
     if (!table->length) return NULL;
+    size_t kept = 0;
     for (offset = 0; offset < table->length; offset += record_size) {
         const uint8_t *record = (const uint8_t *)table->data + offset;
         uint32_t start = read_u32(record), second = read_u32(record + 4);
         if (layout->linker->arm64) {
             if (!start || (start & 3) || !second || (second & 3) == 3)
                 return "invalid ARM64 PE runtime function record";
-        } else if (!start || start >= second || !read_u32(record + 8)) {
+        } else if (!start || start > second || !read_u32(record + 8)) {
             return "invalid PE runtime function record";
+        } else if (start == second) {
+            /* GCC may emit an empty cold fragment with no covered PC. */
+            continue;
         }
+        if (kept != offset) memmove(table->data + kept, record, record_size);
+        kept += record_size;
     }
-    qsort(table->data, table->length / record_size, record_size,
-          compare_runtime_functions);
+    /* Section addresses are fixed. Shrink only the directory, even when
+     * the discarded records straddle a section alignment boundary. */
+    layout->pdata_size = kept;
+    memset(table->data + kept, 0, table->length - kept);
+    qsort(table->data, kept / record_size, record_size, compare_runtime_functions);
     return NULL;
 }
 
@@ -1401,7 +1455,7 @@ static void directory(const PeLayout *layout, uint8_t *table, unsigned index,
 static void write_directories(const PeLayout *layout, uint8_t *table) {
     directory(layout, table, 0, layout->edata_section, 0, 0);
     directory(layout, table, 1, layout->idata_section, layout->import_offset, layout->import_size);
-    directory(layout, table, 3, layout->pdata_section, 0, 0);
+    if (layout->pdata_size) directory(layout, table, 3, layout->pdata_section, 0, layout->pdata_size);
     directory(layout, table, 5, layout->reloc_section, 0, 0);
     directory(layout, table, 9, layout->tls_directory_section, layout->tls_directory_offset,
               pe_tls_directory_size(layout->linker));
@@ -1486,7 +1540,9 @@ static const char *write_pe_image(const PeLayout *layout, char **output, size_t 
     put_u16(opt + 48, 6); /* MajorSubsystemVersion */
     put_u32(opt + 56, (uint32_t)size_of_image);
     put_u32(opt + 60, (uint32_t)layout->header_size);
-    put_u16(opt + 68, IMAGE_SUBSYSTEM_WINDOWS_CUI);
+    const char *entry = layout->entry ? layout->entry->name : "";
+    bool gui = !layout->library_name && (!strcmp(entry, "WinMainCRTStartup") || !strcmp(entry, "wWinMainCRTStartup"));
+    put_u16(opt + 68, gui ? IMAGE_SUBSYSTEM_WINDOWS_GUI : IMAGE_SUBSYSTEM_WINDOWS_CUI);
     put_u16(opt + 70, IMAGE_DLLCHARACTERISTICS_NX_COMPAT |
                       (layout->relocatable_image ? IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE : 0));
     for (field = 0; field < sizeof memory_sizes / sizeof *memory_sizes; field++)

@@ -31,7 +31,9 @@ static bool bounded_string(const char *data, size_t limit, size_t *out_length) {
 }
 
 bool implib_is_record(const char *data, size_t length) {
-    return bytes_fit(length, 0, 4) && read_u16(data) == 0 && read_u16(data + 2) == IMPORT_OBJECT_HDR_SIG2;
+    /* A BigObj header shares the two signature words, but has version >= 2. */
+    return bytes_fit(length, 0, 6) && read_u16(data) == 0 && read_u16(data + 2) == IMPORT_OBJECT_HDR_SIG2 &&
+           read_u16(data + 4) == 0;
 }
 
 const char *implib_read(ImportRecord *record, const char *data, size_t length) {
@@ -94,4 +96,123 @@ const char *implib_read(ImportRecord *record, const char *data, size_t length) {
     record->arm64 = machine == IMAGE_FILE_MACHINE_ARM64;
     record->type = (uint8_t)(type_info & 0x3);
     return NULL;
+}
+
+/* GNU dlltool spreads one DLL's imports across several COFF members.
+ * A stub references the descriptor's head, which references the name
+ * object. Resolve both edges by symbol, independent of archive order. */
+typedef struct {
+    const char *from, *to;
+    ImportRecord record;
+} ImportPart;
+
+static bool gnu_candidate(const ArchiveMember *m) {
+    if (m->length < 20 || read_u16(m->data + 16)) return false;
+    unsigned count = read_u16(m->data + 2);
+    if (!bytes_fit(m->length, 20, count * 40)) return false;
+    for (unsigned i = 0; i < count; i++) {
+        const char *s = m->data + 20 + i * 40;
+        if (!memcmp(s, ".idata$7", 8) || !memcmp(s, ".idata$2", 8)) return true;
+    }
+    return false;
+}
+
+static const char *import_string(Arena *arena, const Buffer *b, size_t offset) {
+    if (b->length <= offset) return NULL;
+    const char *s = b->data + offset, *end = memchr(s, 0, b->length - offset);
+    return end && end != s ? arena_strndup(arena, s, (size_t)(end - s)) : NULL;
+}
+
+static bool gnu_part(ImportPart *part, Arena *arena, const Object *o) {
+    const ObjSection *hint = NULL, *iat = NULL;
+    for (uint32_t i = 0; i < o->sections.length; i++) {
+        const ObjSection *s = &o->sections.data[i];
+        if (!strcmp(s->name, ".idata$6")) hint = s;
+        if (!strcmp(s->name, ".idata$5")) iat = s;
+    }
+    for (uint32_t i = 0; i < o->symbols.length; i++) {
+        const ObjSymbol *sym = &o->symbols.data[i];
+        if (!(sym->flags & OBJ_SYMBOL_GLOBAL)) continue;
+        if (sym->section == OBJ_UNDEF) {
+            if (part->to) return false;
+            part->to = sym->name;
+            continue;
+        }
+        if (sym->section >= o->sections.length) continue;
+        const ObjSection *s = &o->sections.data[sym->section];
+        if (!strcmp(s->name, ".idata$7") && strstr(sym->name, "_iname")) {
+            part->from = sym->name;
+            part->record.dll_name = import_string(arena, &s->data, (size_t)sym->offset);
+            return part->record.dll_name != NULL;
+        }
+        if (!strcmp(s->name, ".idata$2") && strstr(sym->name, "_head_")) part->from = sym->name;
+        if (s == iat && !strncmp(sym->name, "__imp_", 6)) part->record.name = sym->name + 6;
+        if (s->flags & OBJ_SECTION_EXEC) part->record.type = IMPLIB_CODE;
+    }
+    if (!part->to) return false;
+    if (part->from) return strstr(part->to, "_iname") != NULL;
+    if (!iat || !part->record.name || !*part->record.name || !strstr(part->to, "_head_")) return false;
+    if (hint && hint->data.length > 2) {
+        part->record.export_name = import_string(arena, &hint->data, 2);
+        if (!part->record.export_name) return false;
+        part->record.export_name_length = strlen(part->record.export_name);
+        part->record.ordinal_or_hint = read_u16(hint->data.data);
+    } else {
+        const Buffer *buf = &iat->data;
+        if (buf->length != 8 || !(read_u64(buf->data) >> 63)) return false;
+        part->record.ordinal_or_hint = read_u16(buf->data);
+        part->record.by_ordinal = true;
+    }
+    return true;
+}
+
+void implib_index(ImportIndex *index, Archive *archive, IrTarget target) {
+    Arena scratch = {0};
+    Arena *arena = archive->arena;
+    Map links = {0};
+    bool pe32 = ir_target_is_win32(target), arm64 = target == IR_TARGET_AARCH64_WINDOWS;
+    uint32_t count = archive->members.length, keep = 0;
+    if (!count) return;
+    ImportPart *parts = arena_alloc(&scratch, sizeof *parts * count);
+    for (uint32_t i = 0; i < count; i++) {
+        const ArchiveMember *m = &archive->members.data[i];
+        ImportPart *p = &parts[i];
+        if (implib_is_record(m->data, m->length)) {
+            if (implib_read(&p->record, m->data, m->length) ||
+                p->record.pe32 != pe32 || p->record.arm64 != arm64) p->record.name = NULL;
+        } else if (!pe32 && !arm64 && gnu_candidate(m)) {
+            Object o;
+            object_init(&o, &scratch);
+            p->record.type = IMPLIB_DATA;
+            if (!coff_read(&o, target, m->data, m->length, false) && gnu_part(p, &scratch, &o)) {
+                if (p->from) map_put(&scratch, &links, p->from, strlen(p->from), i + 1);
+            } else *p = (ImportPart){0};
+            object_free(&o);
+        }
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        ImportPart *p = &parts[i];
+        ImportRecord r = p->record;
+        if (p->from) continue;
+        if (!r.name) {
+            archive->members.data[keep++] = archive->members.data[i];
+            continue;
+        }
+        if (p->to) {
+            uint32_t head = map_get(&links, p->to, strlen(p->to));
+            const char *tail = head ? parts[head - 1].to : NULL;
+            uint32_t name = tail ? map_get(&links, tail, strlen(tail)) : 0;
+            if (!name || !parts[name - 1].record.dll_name) continue;
+            r.dll_name = parts[name - 1].record.dll_name;
+            r.name = arena_strndup(arena, r.name, strlen(r.name));
+            if (r.export_name) r.export_name = arena_strndup(arena, r.export_name, r.export_name_length);
+            r.dll_name = arena_strndup(arena, r.dll_name, strlen(r.dll_name));
+        }
+        MapSlot *slot = map_name(arena, &index->names, r.name);
+        if (slot->value) continue;
+        VECTOR_PUSH(arena, index->records, r);
+        slot->value = index->records.length;
+    }
+    archive->members.length = keep;
+    arena_free(&scratch);
 }

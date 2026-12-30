@@ -2,6 +2,26 @@
 
 This page records which outputs were built and which programs actually ran. It is a snapshot of the checks used for the examples. The [manual workflow](../.github/workflows/runtime.yml) can repeat platform-specific tests on additional hosts.
 
+## Native static Qt on Windows x64
+
+The [Qt integration test](../tests/windows/qt_static.cpp) links an MSYS2 UCRT64
+BigObj translation unit, the MinGW runtime, Qt 5 Core, Gui, Widgets and the
+Windows platform plugin with LCB. The executable starts a native application,
+dispatches a timer and a button click, checks pixels painted into an image
+and catches a C++ exception. It passed with Qt 5.15.19 and GCC 16.2 on Windows x64.
+The test needs a Windows desktop session. Qt modules and the Windows plugin
+come from `qt5-static`. The other MSYS2 packages are `gcc`, `zlib` and `zstd`.
+
+```powershell
+.\build.ps1 -Msvc
+python tests/pe_gnu.py
+.\tests\windows\qt_static.ps1 -Toolchain C:\msys64\ucrt64
+```
+
+The [portable PE tests](../tests/pe_gnu.py) need only LCB and Python. They
+check archive selection, COMDAT size conflicts, GNU imports, C++ startup lists
+and the exception directory across a section boundary. They run in `make test-cross`.
+
 ## Execution
 
 The [portable project](../examples/README.md#cross-compilation) returns 42 from a function in a static archive. A separate [stack test](../tests/run/inline_frame.ir) makes 32,768 calls with a 512-byte local buffer and expects exit code 0 at both `-O0` and `-O1`.

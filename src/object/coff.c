@@ -448,10 +448,37 @@ static uint8_t coff_reloc_kind(uint16_t type, bool pe32, uint32_t *trailing, con
     }
 }
 
+/* GNU as marks unwind fragments LINK_ONCE_DISCARD without giving them a
+ * key. Their suffix identifies the owning .text$ section in this object. */
+static void associate_unwind(Object *object) {
+    Arena scratch = {0};
+    Map code = {0};
+    for (uint32_t i = 0; i < object->sections.length; i++) {
+        ObjSection *s = &object->sections.data[i];
+        if (s->comdat && (!strncmp(s->name, ".text$", 6) || !strncmp(s->name, ".text.", 6)))
+            map_put(&scratch, &code, s->name + 6, strlen(s->name + 6), i + 1);
+    }
+    for (uint32_t i = 0; i < object->sections.length; i++) {
+        ObjSection *s = &object->sections.data[i];
+        ObjComdat *c = s->comdat;
+        if (!c || c->key || c->selection != OBJ_COMDAT_ANY ||
+            (strncmp(s->name, ".pdata", 6) && strncmp(s->name, ".xdata", 6)) ||
+            (s->name[6] != '$' && s->name[6] != '.')) continue;
+        uint32_t owner = map_get(&code, s->name + 7, strlen(s->name + 7));
+        if (owner) {
+            c->selection = OBJ_COMDAT_ASSOCIATIVE;
+            c->parent = owner - 1;
+        }
+    }
+    arena_free(&scratch);
+}
+
 const char *coff_read(Object *object, IrTarget platform, const char *data, size_t length, bool symbols_only) {
     uint16_t machine = coff_machine(platform);
-    uint16_t section_count, optional_header_size;
-    uint32_t symtab_offset, symbol_count, header_size;
+    static const unsigned char bigobj_id[16] = {
+        0xc7,0xa1,0xba,0xd1,0xee,0xba,0xa9,0x4b,0xaf,0x20,0xfa,0xf6,0x6a,0xa4,0xdc,0xb8
+    };
+    uint32_t section_count, symtab_offset, symbol_count, header_size, symbol_size;
     uint32_t *section_map;       /* COFF section index (1-based) -> 1 + Object section index, or 0 */
     uint32_t *symbol_map = NULL; /* COFF symbol table index -> 1 + Object symbol index, or 0 if unusable */
     const char *strtab = NULL;
@@ -463,21 +490,23 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
     bool pe32 = machine == IMAGE_FILE_MACHINE_I386, arm64 = machine == IMAGE_FILE_MACHINE_ARM64;
 
     if (!bytes_fit(length, 0, 20)) return "truncated COFF header";
-    if (read_u16(data) != machine)
+    bool big = !read_u16(data) && read_u16(data + 2) == 0xffff && read_u16(data + 4) >= 2;
+    if (big && (!bytes_fit(length, 0, 56) || memcmp(data + 12, bigobj_id, sizeof bigobj_id)))
+        return "invalid COFF BigObj header";
+    if (read_u16(data + (big ? 6 : 0)) != machine)
         return pe32 ? "not an i386 COFF object" : arm64 ? "not an ARM64 COFF object" : "not an x86-64 COFF object";
-    section_count = read_u16(data + 2);
-    symtab_offset = read_u32(data + 8);
-    symbol_count = read_u32(data + 12);
-    optional_header_size = read_u16(data + 16);
-    header_size = 20u + optional_header_size;
+    section_count = big ? read_u32(data + 44) : read_u16(data + 2);
+    symtab_offset = read_u32(data + (big ? 48 : 8));
+    symbol_count = read_u32(data + (big ? 52 : 12));
+    header_size = big ? 56 : 20u + read_u16(data + 16);
+    symbol_size = big ? 20 : 18;
 
-    /* The string table sits immediately after the symbol table (18 bytes per
-     * entry, auxiliary records included): its own first 4 bytes are its total
-     * size, itself included, so an offset of 0..3 is never valid and is
-     * rejected the same way as any other out-of-range one below. */
+    /* The string table follows all symbols, including auxiliary records.
+     * Its first four bytes store its total size, including the size field. */
     if (symbol_count) {
-        uint64_t strtab_offset = (uint64_t)symtab_offset + (uint64_t)symbol_count * 18;
-        if (!bytes_fit(length, symtab_offset, (uint64_t)symbol_count * 18)) return "truncated symbol table";
+        uint64_t size = (uint64_t)symbol_count * symbol_size;
+        uint64_t strtab_offset = (uint64_t)symtab_offset + size;
+        if (!bytes_fit(length, symtab_offset, size)) return "truncated symbol table";
         if (!bytes_fit(length, strtab_offset, 4)) return "truncated string table";
         strtab_size = read_u32(data + strtab_offset);
         if (!bytes_fit(length, strtab_offset, strtab_size)) return "truncated string table";
@@ -535,10 +564,10 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
 
     if (!symbols_only && symbol_count) symbol_map = calloc(symbol_count, sizeof *symbol_map);
     for (index = 0; index < symbol_count;) {
-        const char *sym = data + symtab_offset + (uint64_t)index * 18;
-        int16_t section_number = (int16_t)read_u16(sym + 12);
-        uint16_t sym_type = read_u16(sym + 14);
-        uint8_t storage_class = (uint8_t)sym[16], aux_count = (uint8_t)sym[17];
+        const char *sym = data + symtab_offset + (uint64_t)index * symbol_size;
+        int32_t section_number = big ? (int32_t)read_u32(sym + 12) : (int16_t)read_u16(sym + 12);
+        uint16_t sym_type = read_u16(sym + symbol_size - 4);
+        uint8_t storage_class = (uint8_t)sym[symbol_size - 2], aux_count = (uint8_t)sym[symbol_size - 1];
         bool is_global = storage_class == IMAGE_SYM_CLASS_EXTERNAL || storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL;
         const char *name;
         uint32_t obj_section, obj_flags = 0;
@@ -565,11 +594,11 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
         } else if (section_number == IMAGE_SYM_DEBUG) {
             index += 1 + aux_count;
             continue; /* a .file/.text-like debug-only symbol: never referenced by a relocation */
-        } else if (section_number >= 1 && section_number <= section_count &&
+        } else if (section_number >= 1 && (uint32_t)section_number <= section_count &&
                   section_map[section_number - 1]) {
             obj_section = section_map[section_number - 1] - 1;
             obj_offset = read_u32(sym + 8);
-        } else if (section_number >= 1 && section_number <= section_count) {
+        } else if (section_number >= 1 && (uint32_t)section_number <= section_count) {
             index += 1 + aux_count;
             continue; /* defined only inside a section we dropped: unused, skip it */
         } else {
@@ -580,12 +609,12 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
         if (storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
             obj_flags |= OBJ_SYMBOL_WEAK;
             if (obj_section == OBJ_UNDEF && aux_count == 1) {
-                const char *aux = sym + 18;
+                const char *aux = sym + symbol_size;
                 uint32_t target = read_u32(aux), mode = read_u32(aux + 4);
                 if (target >= symbol_count) { error = "invalid weak COFF symbol fallback"; goto done; }
                 if (mode == IMAGE_WEAK_EXTERN_SEARCH_NOLIBRARY || mode == IMAGE_WEAK_EXTERN_SEARCH_LIBRARY ||
                     mode == IMAGE_WEAK_EXTERN_SEARCH_ALIAS) {
-                    ObjAlias alias = {name, coff_symbol_name(object->arena, data + symtab_offset + (uint64_t)target * 18,
+                    ObjAlias alias = {name, coff_symbol_name(object->arena, data + symtab_offset + (uint64_t)target * symbol_size,
                                                               strtab, strtab_size, &error)};
                     if (error) goto done;
                     VECTOR_PUSH(object->arena, object->aliases, alias);
@@ -599,10 +628,11 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
             ObjComdat *comdat = section->comdat;
             if (comdat && storage_class == IMAGE_SYM_CLASS_STATIC && aux_count == 1 &&
                 !obj_offset && !sym_type && !strcmp(name, section->name)) {
-                const char *aux = sym + 18;
+                const char *aux = sym + symbol_size;
                 comdat->selection = (uint8_t)aux[14];
                 if (comdat->selection == OBJ_COMDAT_ASSOCIATIVE) {
-                    uint16_t parent = read_u16(aux + 12);
+                    uint32_t parent = read_u16(aux + 12);
+                    if (big) parent |= (uint32_t)read_u16(aux + 16) << 16;
                     if (!parent || parent > section_count || !section_map[parent - 1]) {
                         error = "invalid associative COMDAT parent section";
                         goto done;
@@ -621,6 +651,7 @@ const char *coff_read(Object *object, IrTarget platform, const char *data, size_
         index += 1 + aux_count;
     }
 
+    if (!symbols_only && !pe32) associate_unwind(object);
     for (index = 0; index < sxdata_count; index++) {
         uint32_t symbol = read_u32(sxdata + (size_t)index * 4);
         if (symbol >= symbol_count || !symbol_map[symbol]) {

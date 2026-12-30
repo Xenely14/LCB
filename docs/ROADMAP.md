@@ -293,3 +293,18 @@ Wide shifts move whole words directly for constant counts. Both x86 targets use 
 AArch64 and RV64 use separate source and destination registers for arithmetic. RV64 uses the same representation for floating comparisons and atomic read-modify-write instructions. Both targets fold constant shifts into instructions. RV64 also folds signed 12-bit operands into arithmetic, bitwise operations and comparisons. A comparison against zero can use `sltiu` with 1 or `sltu` with `x0`. Calls pass an explicit null environment in the closure register even when the source is `x0`.
 
 From stage 4 on, every stage is checked both on Linux and on Windows.
+
+## Native application checks
+
+Keep cross-compilation and native execution as separate results. For each
+port, link the same application with LCB and the platform toolchain, record
+library versions, compare deterministic outputs on that host and test an
+actual event loop. Keep external SDKs out of the default test suite.
+
+| Host | Workload | Status |
+|---|---|---|
+| Windows x64 | Static Qt, Windows platform registration, painting and a C++ exception | [Passed](VALIDATION.md#native-static-qt-on-windows-x64) |
+| Raspberry Pi, Linux AArch64 | Link on the Pi and cross-link with its sysroot. Run the same traffic and painting workload on the board | Next |
+| Linux x86-64 | Static C++ libraries, Qt event dispatch, rendering and native run | Planned |
+| macOS arm64 and x86-64 | Mach-O application, native platform plugin, framework resolution and event loop | Planned |
+| Windows x86 and ARM64, other Linux and BSD targets | Exercise available static libraries on each ABI and record native, emulated and build-only results separately | Planned |

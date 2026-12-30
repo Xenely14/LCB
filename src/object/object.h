@@ -122,7 +122,7 @@ typedef struct {
 #define OBJ_SECTION_TLV_DESCRIPTORS 16u /* Mach-O descriptor table, separate from the TLS template */
 #define OBJ_SECTION_DISCARDED 32u /* a contribution superseded by another COMDAT */
 
-enum { OBJ_COMDAT_ANY = 2, OBJ_COMDAT_ASSOCIATIVE = 5 };
+enum { OBJ_COMDAT_ANY = 2, OBJ_COMDAT_SAME_SIZE = 3, OBJ_COMDAT_ASSOCIATIVE = 5 };
 
 typedef struct {
     const char *key;

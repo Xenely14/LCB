@@ -81,6 +81,7 @@ test-atomics: build/lcb
 test-cross: build/lcb
 	sh tests/cross.sh $(TEST_TARGET)
 	python3 tests/cross_headers.py
+	python3 tests/pe_gnu.py
 
 test-elf-archive: build/lcb
 	mkdir -p build/elf-archive

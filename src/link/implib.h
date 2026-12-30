@@ -11,7 +11,7 @@
 #ifndef IMPLIB_H
 #define IMPLIB_H
 
-#include "ir/ir.h"
+#include "archive.h"
 
 enum {
     IMPLIB_CODE = 0, /* IMPORT_OBJECT_CODE: a function */
@@ -32,13 +32,15 @@ typedef struct {
     uint8_t type;             /* one of the IMPLIB_* constants above */
 } ImportRecord;
 
-/* True if an archive member's bytes open with a short-import record's own
- * distinguishing header: Sig1 == 0, Sig2 == 0xffff, a combination no real
- * COFF object can produce (a real object's first two bytes are its
- * IMAGE_FILE_HEADER's Machine field, never zero for a machine type this
- * project reads). This, not the member's name or position in the archive,
- * is how the two kinds of member are told apart -- check it before trying
- * coff_read on a member that might instead be one of these. */
+typedef struct {
+    Map names;
+    VECTOR(ImportRecord) records;
+} ImportIndex;
+
+/* Collect DLL imports in member order. Leave regular objects for ar_pull. */
+void implib_index(ImportIndex *index, Archive *archive, IrTarget target);
+
+/* Use the signature and version to distinguish short imports from BigObj. */
 bool implib_is_record(const char *data, size_t length);
 
 /* Parses one short-import record -- the whole of a single archive member

@@ -41,8 +41,9 @@ typedef struct {
 typedef struct {
     LinkObjects objects;
 
-    /* Each archive can contain ordinary COFF objects and short import records. */
+    /* Each archive can mix COFF objects with Microsoft or GNU imports. */
     Archives archives;
+    ImportIndex import_index;
     VECTOR(PeDllExports) libraries;
 
     Map symbol_names; /* bare name -> 1 + index into `symbols` (0 absent) */
