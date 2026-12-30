@@ -29,6 +29,11 @@ def cases(bits):
     ]
 
 
+def trunc_div(a, b):
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
 def checks(bits, left, right, shift):
     sign = 1 << (bits - 1)
     mask = 2 * sign - 1
@@ -40,9 +45,7 @@ def checks(bits, left, right, shift):
         "and": left & right, "or": left | right, "xor": left ^ right,
     }
     if right and not (signed_left == -sign and signed_right == -1):
-        quotient = abs(signed_left) // abs(signed_right)
-        if (signed_left < 0) != (signed_right < 0):
-            quotient = -quotient
+        quotient = trunc_div(signed_left, signed_right)
         arithmetic.update(sdiv=quotient, srem=signed_left - signed_right * quotient,
                           udiv=left // right, urem=left % right)
     flags = {
@@ -57,6 +60,15 @@ def checks(bits, left, right, shift):
     }
     for opcode, value in arithmetic.items():
         yield f"{opcode} i{bits} %left, %right", bits, value & mask
+    # Keep a nonconstant dividend. Cover both reciprocal roundings, the top
+    # unsigned bit, exact negative quotients and signed powers of two.
+    if bits in (4, 7, 8, 15, 16, 24, 31, 32, 33, 48, 63, 64):
+        unsigned = mask - 4 if right == mask else 7
+        signed = {1: -3, 2: 4}.get(right, 7)
+        for prefix, dividend, divisor in (("u", left, unsigned), ("s", signed_left, signed)):
+            quotient = trunc_div(dividend, divisor)
+            yield f"{prefix}div i{bits} %left, {divisor}", bits, quotient & mask
+            yield f"{prefix}rem i{bits} %left, {divisor}", bits, (dividend - quotient * divisor) & mask
     for opcode, flag in flags.items():
         yield f"{opcode} i{bits} %left, %right", 1, int(flag)
     for opcode, value in (("shl", left << shift), ("lshr", left >> shift), ("ashr", signed_left >> shift)):

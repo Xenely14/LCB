@@ -100,6 +100,100 @@ static Division division_outputs(const Compiler *compiler, const IrInstruction *
     return (Division){quotient ? first : other, quotient ? other : first, is_signed};
 }
 
+/* Compute floor(2^exponent / divisor) and the remainder using portable C11.
+ * Each bit above 63 doubles the remainder and appends one quotient bit. */
+static uint64_t scaled_reciprocal(uint64_t divisor, unsigned exponent, uint64_t *remainder) {
+    unsigned extra = exponent > 63 ? exponent - 63 : 0;
+    uint64_t scale = UINT64_C(1) << (exponent - extra);
+    uint64_t multiplier = scale / divisor, rest = scale % divisor;
+    for (unsigned bit = 0; bit < extra; bit++) {
+        bool carry = rest >= divisor - rest;
+        multiplier = 2 * multiplier + carry;
+        rest = 2 * rest - (carry ? divisor : 0);
+    }
+    *remainder = rest;
+    return multiplier;
+}
+
+/* For a positive non-power-of-two divisor use floor(log2(divisor)) extra
+ * bits of precision. The reciprocal is exact enough if rounding it up
+ * introduces an error smaller than 1/divisor at the largest dividend. */
+static uint32_t reciprocal_quotient(Lowering *lowering, uint32_t dividend, uint64_t divisor,
+                                    unsigned bits, unsigned shift, bool sign) {
+    const LowerOps *ops = lowering->ops;
+    unsigned width = 8u * lowering->word_size;
+    bool narrow = bits <= width / 2;
+    unsigned exponent = (narrow ? bits : width) + shift;
+    uint64_t rest;
+    uint64_t multiplier = scaled_reciprocal(divisor, exponent, &rest);
+    bool correct = !sign && divisor - rest > (UINT64_C(1) << shift);
+    uint32_t product;
+    if (narrow) {
+        /* A full product fits. Where rounding up fails, round down and
+         * increment the widened dividend, including at the unsigned limit. */
+        uint32_t input = correct ? wide_immediate(lowering, ops->add, dividend, 1) : dividend;
+        if (!correct) multiplier++;
+        product = wide_binary_reg(lowering, ops->mul, input, ops->word(lowering, multiplier));
+        shift = exponent;
+    } else {
+        /* If we need one more bit, account for the implicit top bit of the
+         * multiplier with the overflow-free average of dividend and product. */
+        if (correct) multiplier = 2 * multiplier + (rest >= divisor - rest);
+        uint32_t factor = ops->word(lowering, multiplier + 1);
+        product = ops->multiply_high(lowering, dividend, factor, sign, NULL);
+        if (correct) {
+            uint32_t delta = wide_binary_reg(lowering, ops->sub, dividend, product);
+            uint32_t half = wide_immediate(lowering, ops->shr, delta, 1);
+            product = wide_binary_reg(lowering, ops->add, product, half);
+        } else if (sign) {
+            /* The positive multiplier has its sign bit set. */
+            product = wide_binary_reg(lowering, ops->add, product, dividend);
+        }
+    }
+    uint32_t quotient = wide_immediate(lowering, sign ? ops->sar : ops->shr, product, shift);
+    if (!sign) return quotient;
+    /* Rounding up overshoots even exact negative quotients. Truncate toward zero. */
+    uint32_t negative = wide_immediate(lowering, ops->shr, dividend, width - 1);
+    return wide_binary_reg(lowering, ops->add, quotient, negative);
+}
+
+static bool divide_constant(Lowering *lowering, const IrInstruction *instruction, Division outputs) {
+    uint64_t divisor;
+    if (!(lowering->function->flags & IR_FUNCTION_OPTIMIZED) ||
+        !integer_constant(lowering->compiler, instruction->second, &divisor)) return false;
+    unsigned bits = lower_bits(lowering, instruction->type);
+    divisor = ir_extend(divisor, bits, outputs.is_signed);
+    bool negative = outputs.is_signed && (divisor >> 63);
+    if (negative) divisor = 0 - divisor;
+    bool power = !(divisor & (divisor - 1));
+    if (divisor < 2 || (power && !outputs.is_signed)) return false;
+
+    const LowerOps *ops = lowering->ops;
+    uint32_t dividend = lower_extended(lowering, instruction->first, instruction->type, outputs.is_signed);
+    unsigned shift = alignment_power(divisor);
+    uint32_t quotient;
+    if (power) {
+        /* Bias negative dividends before shifting so signed division truncates. */
+        unsigned width = 8u * lowering->word_size;
+        uint32_t mask = wide_immediate(lowering, ops->sar, dividend, width - 1);
+        uint32_t bias = wide_immediate(lowering, ops->shr, mask, width - shift);
+        uint32_t sum = wide_binary_reg(lowering, ops->add, dividend, bias);
+        quotient = wide_immediate(lowering, ops->sar, sum, shift);
+    } else {
+        quotient = reciprocal_quotient(lowering, dividend, divisor, bits, shift, outputs.is_signed);
+    }
+    if (outputs.remainder) {
+        uint32_t multiple = power ? wide_immediate(lowering, ops->shl, quotient, shift)
+                                  : wide_binary_reg(lowering, ops->mul, quotient, ops->word(lowering, divisor));
+        set_result(lowering, outputs.remainder, wide_binary_reg(lowering, ops->sub, dividend, multiple));
+    }
+    if (outputs.quotient) {
+        if (negative) quotient = wide_binary_reg(lowering, ops->sub, ops->word(lowering, 0), quotient);
+        set_result(lowering, outputs.quotient, quotient);
+    }
+    return true;
+}
+
 static uint32_t lower_phi_results(Lowering *lowering, const IrBlock *block) {
     uint32_t index;
     for (index = 0; index < block->instructions.length; index++) {
@@ -132,7 +226,8 @@ void lower_blocks(Lowering *lowering, const uint32_t *loop_ends,
                 Division outputs = division_outputs(lowering->compiler, instruction, &index);
                 uint32_t bits = wide_integer_bits(lowering->compiler, instruction->type);
                 if (bits) lowering->ops->divide_words(lowering, instruction, bits, outputs);
-                else lowering->ops->divide_scalar(lowering, instruction, outputs);
+                else if (!divide_constant(lowering, instruction, outputs))
+                    lowering->ops->divide_scalar(lowering, instruction, outputs);
                 continue;
             }
             if (combine && remaining > 1) {

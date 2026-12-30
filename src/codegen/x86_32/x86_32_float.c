@@ -136,7 +136,7 @@ static void lower_int_to_float(Lowering *lowering, const IrInstruction *instruct
         low = value.word[0];
         high = x86_32_extend_reg(lowering, value.word[1], bits - 32, sign);
     } else {
-        low = x86_32_extended(lowering, instruction->first, from, sign);
+        low = lower_extended(lowering, instruction->first, from, sign);
         if (pair) high = x86_32_number(lowering, 0);
     }
     if (scale) {

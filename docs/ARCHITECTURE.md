@@ -156,6 +156,20 @@ and supplies the moves for its phi values. The jump from the prologue is
 emitted last so AArch64 can hoist literals into it and i386 can set up the
 GOT after saving the incoming closure environment.
 
+For optimized functions, `lower.c` selects constant integer division after
+pairing adjacent quotient and remainder instructions. This keeps one quotient
+for both results and lets every target reuse its own multiply and shift
+instructions. A signed power of two needs a bias before the shift so that
+the quotient truncates toward zero. Unsigned powers fold earlier in the IR.
+
+For other divisors the compiler computes a fixed-point reciprocal with
+integer arithmetic. A narrow dividend fits a full product in one register.
+For a full word the target supplies the high half of the product. If an
+unsigned reciprocal needs an extra bit, the narrow path increments the
+widened dividend and the full-word path uses an overflow-free average.
+Zero, ±1, variable divisors and multiword operations keep their existing
+handling. The frontend still defines floor division and division errors.
+
 On 64-bit targets `asm.c` binds inline assembly operands. `wide.c` lowers wide
 loads, stores, arithmetic and comparisons using the target's register operations.
 Address folding requires a stable base, index and destination even before SSA.

@@ -292,8 +292,8 @@ static void prepare_argument(Lowering *lowering, const IrArgument *source, const
                     x86_32_address(lowering, source->value));
     } else {
         prepared->value = source->extension != IR_EXTENSION_NONE
-                              ? x86_32_extended(lowering, source->value, type,
-                                                source->extension == IR_EXTENSION_SEXT)
+                              ? lower_extended(lowering, source->value, type,
+                                               source->extension == IR_EXTENSION_SEXT)
                               : x86_32_value(lowering, source->value, type);
     }
     if (*int_used < abi->int_register_count)

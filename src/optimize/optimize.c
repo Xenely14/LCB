@@ -596,6 +596,7 @@ static void optimize_function(LiveFunctions *live, IrFunction *function, uint32_
     }
     uint32_t *kept = remove_dead(&optimizer);
     compact_locals(&optimizer, live, kept);
+    function->flags |= IR_FUNCTION_OPTIMIZED;
     arena_free(&optimizer.arena);
 }
 

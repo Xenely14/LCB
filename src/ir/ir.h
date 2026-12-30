@@ -451,6 +451,7 @@ typedef struct {
 #define IR_FUNCTION_NORETURN 4u
 #define IR_FUNCTION_VARIADIC 8u
 #define IR_FUNCTION_ENV 16u
+#define IR_FUNCTION_OPTIMIZED 32u /* enables target-dependent instruction selection */
 
 typedef struct {
     IrType return_type;

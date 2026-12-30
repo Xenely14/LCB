@@ -15,8 +15,7 @@ uint32_t x86_32_new_reg(Lowering *lowering);
 uint32_t x86_32_flag_value(Lowering *lowering, int condition);
 
 uint32_t x86_32_value(Lowering *lowering, IrOperand operand, IrType type);
-uint32_t x86_32_number(Lowering *lowering, uint32_t value);
-uint32_t x86_32_extended(Lowering *lowering, IrOperand operand, IrType type, bool is_signed);
+uint32_t x86_32_number(Lowering *lowering, uint64_t value);
 uint32_t x86_32_extend_reg(Lowering *lowering, uint32_t source, uint32_t bits, bool is_signed);
 static inline uint32_t x86_32_binary(Lowering *lowering, int opcode, uint32_t left, MirOperand right) {
     return lower_two_address(lowering, opcode, 4, left, right);

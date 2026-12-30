@@ -11,11 +11,11 @@ static inline WideReg wide_temp(Lowering *lowering) {
 }
 
 static inline uint32_t wide_binary_reg(Lowering *lowering, int opcode, uint32_t left, uint32_t right) {
-    return lowering->ops->binary(lowering, opcode, 8, left, mir_reg(right));
+    return lowering->ops->binary(lowering, opcode, lowering->word_size, left, mir_reg(right));
 }
 
 static inline uint32_t wide_immediate(Lowering *lowering, int opcode, uint32_t left, uint32_t value) {
-    return lowering->ops->binary(lowering, opcode, 8, left, mir_immediate(value));
+    return lowering->ops->binary(lowering, opcode, lowering->word_size, left, mir_immediate(value));
 }
 
 WideReg wide_value(Lowering *lowering, IrOperand operand);
