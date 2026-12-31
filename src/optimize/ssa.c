@@ -27,6 +27,7 @@ typedef struct {
     uint32_t local_count;  /* locals before renaming */
     uint8_t *variable;     /* locals that need new names */
     IrOperand *current;    /* variable -> its value at this point of the walk */
+    uint32_t *first_input, *next_input; /* phi inputs by predecessor, one-based */
     VECTOR(Previous) undo;
 } Ssa;
 
@@ -260,11 +261,34 @@ static uint32_t new_version(Ssa *ssa, uint32_t variable) {
     return ssa->current[variable] = ssa->function->locals.length - 1;
 }
 
+/* A predecessor supplies each phi value. Index those uses once instead of
+ * scanning every input again on every edge into a large join. */
+static void index_phi_inputs(Ssa *ssa) {
+    const IrFunction *function = ssa->function;
+    if (!function->incoming.length) return;
+    ssa->first_input =
+        arena_alloc(ssa->arena, (size_t)function->blocks.length * sizeof *ssa->first_input);
+    ssa->next_input =
+        arena_alloc(ssa->arena, (size_t)function->incoming.length * sizeof *ssa->next_input);
+    for (uint32_t block = 0; block < function->blocks.length; block++) {
+        const IrBlock *body = &function->blocks.data[block];
+        for (uint32_t i = 0; i < body->instructions.length; i++) {
+            const IrInstruction *phi = &body->instructions.data[i];
+            if (phi->opcode != IR_OP_PHI) break;
+            for (uint32_t j = phi->extra; j < phi->extra + phi->count; j++) {
+                const IrIncoming *input = &function->incoming.data[j];
+                if (!is_variable(ssa, input->value)) continue;
+                ssa->next_input[j] = ssa->first_input[input->block];
+                ssa->first_input[input->block] = j + 1;
+            }
+        }
+    }
+}
+
 static void rename_block(Ssa *ssa, uint32_t block) {
     IrFunction *function = ssa->function;
     IrBlock *body = &function->blocks.data[block];
-    const IrInstruction *end = ir_terminator(body);
-    uint32_t index, operand_index, successor_index, item;
+    uint32_t index, operand_index;
     IrOperand *operand;
 
     for (index = 0; index < body->instructions.length; index++) {
@@ -277,19 +301,10 @@ static void rename_block(Ssa *ssa, uint32_t block) {
         if (is_variable(ssa, instruction->result))
             instruction->result = new_version(ssa, instruction->result);
     }
-    for (successor_index = 0; successor_index < ir_successor_count(end); successor_index++) {
-        const IrBlock *successor =
-            &function->blocks.data[ir_successor(function, end, successor_index)];
-        for (index = 0; index < successor->instructions.length &&
-                        successor->instructions.data[index].opcode == IR_OP_PHI;
-             index++) {
-            const IrInstruction *phi = &successor->instructions.data[index];
-            for (item = 0; item < phi->count; item++) {
-                IrIncoming *incoming = &function->incoming.data[phi->extra + item];
-                if (incoming->block == block && is_variable(ssa, incoming->value))
-                    incoming->value = ssa->current[incoming->value];
-            }
-        }
+    if (!ssa->first_input) return;
+    for (uint32_t i = ssa->first_input[block]; i; i = ssa->next_input[i - 1]) {
+        IrIncoming *input = &function->incoming.data[i - 1];
+        input->value = ssa->current[input->value];
     }
 }
 
@@ -315,6 +330,7 @@ static void rename_all(Ssa *ssa) {
     const DomNode *tree = ssa->cfg.tree;
     uint32_t depth = 0;
     Visit *path = arena_alloc(ssa->arena, (size_t)ssa->function->blocks.length * sizeof *path);
+    index_phi_inputs(ssa);
     initial_values(ssa);
     path[depth++].next_child = tree[0].child;
     rename_block(ssa, 0);

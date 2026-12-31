@@ -1,19 +1,25 @@
 # Output:
 # A switch can have many case values leading to a single phi input.
+# A reassigned local supplies both edges. The unreachable input is trimmed before SSA.
 fn i32 $pick(i32 %x) noinline {
 @start:
+  %stride = copy i32 10
   %negative = slt i32 %x, 0
   br %negative, @left, @dispatch
 @dispatch:
+  %stride = copy i32 20
   switch i32 %x, @right [ 0: @left, 1: @right, 2: @left, 3: @right, 4: @left, 6: @left ]
 @left:
-  %offset = phi i32 [@dispatch: 2], [@start: 1]
-  %step = phi i32 [@start: 10], [@dispatch: 20]
+  %offset = phi i32 [@dispatch: 2], [@start: 1], [@unused: 0]
+  %step = phi i32 [@start: %stride], [@dispatch: %stride], [@unused: %stride]
   %result = add i32 %offset, %step
   ret %result
 @right:
   %other = phi i32 [@dispatch: 33]
   ret %other
+@unused:
+  %stride = copy i32 0
+  jmp @left
 }
 
 export fn i32 $main() {
