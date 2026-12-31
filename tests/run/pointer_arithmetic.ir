@@ -33,18 +33,34 @@ export fn i32 $probe(isize %index, isize %bytes) noinline {
   %previous_value = load volatile i32 %previous
   %second_value = load volatile i32 %second
 
+  # Indexed float stores, byte offsets and a stride unlike the load width.
+  %slots = alloca f64, 2
+  %slot = elemptr f64 %slots, %index
+  store volatile f64 13.0, %slot
+  %fixed = ptradd %slots, 8
+  %real = load volatile f64 %fixed
+  %whole = fptosi f64 %real to i32
+  %pos = elemptr i32 $numbers, %index
+  %half = load volatile i16 %pos
+  %small = zext i16 %half to i32
+  %from_end = ptradd %last, %bytes
+  %again = load volatile i32 %from_end
+  %sum = add i32 %whole, %small
+  %extra = add i32 %sum, %again
+
   %records_sum = add i32 %record_value, %first_value
   %globals_sum = add i32 %last_value, %previous_value
   %globals_total = add i32 %globals_sum, %second_value
   %sub_total = add i32 %records_sum, %union_value
   %total = add i32 %sub_total, %globals_total
-  ret %total
+  %answer = add i32 %total, %extra
+  ret %answer
 }
 
 export fn i32 $main() {
 @entry:
   %result = call i32 $probe(isize 1, isize -4)
-  %correct = eq i32 %result, 122
+  %correct = eq i32 %result, 147
   %status = select i32 %correct, 0, 1
   ret %status
 }

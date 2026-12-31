@@ -190,6 +190,10 @@ static void print_memory(Emitter *emitter, const MirOperand *operand) {
     if (operand->symbol) {
         buffer_string(assembly, emitter->compiler->macos ? ", " : ", #");
         print_symbol(emitter, operand->symbol, operand->relocation, SYMBOL_PAGE_OFFSET);
+    } else if (operand->index != MIR_NO_REG) {
+        buffer_string(assembly, ", ");
+        print_register(emitter, operand->index, 8);
+        if (operand->shift) buffer_printf(assembly, ", lsl #%u", (unsigned)operand->shift);
     } else {
         int64_t displacement = arm64_memory_offset(&emitter->frame, operand);
         if (displacement) buffer_printf(assembly, ", #%lld", (long long)displacement);

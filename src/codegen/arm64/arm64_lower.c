@@ -168,16 +168,24 @@ uint32_t arm64_address(Lowering *lowering, IrOperand pointer) {
     return arm64_value(lowering, pointer, IR_PTR);
 }
 
-uint32_t arm64_load(Lowering *lowering, uint32_t address, uint64_t size, int reg_class) {
+static uint32_t load_at(Lowering *lowering, MirOperand address, uint64_t size, int reg_class) {
     uint32_t result = lower_new_reg(lowering, reg_class);
     int opcode = size == 1 ? ARM64_LDRB : size == 2 ? ARM64_LDRH : ARM64_LDR;
-    lower_emit(lowering, opcode, size == 8 ? 8 : 4, mir_reg(result), mir_memory(address, 0));
+    lower_emit(lowering, opcode, size == 8 ? 8 : 4, mir_reg(result), address);
     return result;
 }
 
-void arm64_store(Lowering *lowering, uint32_t address, uint32_t value, uint64_t size) {
+static void store_at(Lowering *lowering, MirOperand address, uint32_t value, uint64_t size) {
     int opcode = size == 1 ? ARM64_STRB : size == 2 ? ARM64_STRH : ARM64_STR;
-    lower_emit(lowering, opcode, size == 8 ? 8 : 4, mir_memory(address, 0), mir_reg(value));
+    lower_emit(lowering, opcode, size == 8 ? 8 : 4, address, mir_reg(value));
+}
+
+uint32_t arm64_load(Lowering *lowering, uint32_t address, uint64_t size, int reg_class) {
+    return load_at(lowering, mir_memory(address, 0), size, reg_class);
+}
+
+void arm64_store(Lowering *lowering, uint32_t address, uint32_t value, uint64_t size) {
+    store_at(lowering, mir_memory(address, 0), value, size);
 }
 
 void arm64_probe_stack(Lowering *lowering, uint32_t target) {
@@ -491,23 +499,51 @@ static void lower_convert(Lowering *lowering, const IrInstruction *instruction) 
 
 /* ---------------- memory access and addresses ---------------- */
 
-static void lower_load(Lowering *lowering, const IrInstruction *instruction) {
-    uint32_t address = arm64_address(lowering, instruction->first);
-    uint64_t size = lowering->compiler->layouts[instruction->type].size;
-    set_result(lowering, instruction,
-              arm64_load(lowering, address, size, lower_class(instruction->type)));
-}
-
-static void lower_store(Lowering *lowering, const IrInstruction *instruction) {
+static void lower_access(Lowering *lowering, const IrInstruction *instruction, MirOperand address) {
     Compiler *compiler = lowering->compiler;
     IrType type = instruction->type;
     const IrTypeInfo *info = &compiler->module->types.data[type];
-    uint32_t address = arm64_address(lowering, instruction->second);
     uint64_t size = compiler->layouts[type].size;
+    if (instruction->opcode == IR_OP_LOAD) {
+        set_result(lowering, instruction, load_at(lowering, address, size, lower_class(type)));
+        return;
+    }
     uint32_t value = arm64_value(lowering, instruction->first, type);
     if (info->kind == IR_KIND_INT && info->bits < size * 8)
         value = arm64_extend_reg(lowering, value, info->bits, false, size <= 4 ? 4 : 8);
-    arm64_store(lowering, address, value, size);
+    store_at(lowering, address, value, size);
+}
+
+/* A single adjacent use needs neither an address register nor a lifetime
+ * analysis. A register index can scale by one byte or the access width. */
+static bool combine_access(Lowering *lowering, const IrInstruction *ptr, const IrInstruction *access) {
+    Compiler *compiler = lowering->compiler;
+    if (ptr->opcode != IR_OP_PTRADD && ptr->opcode != IR_OP_ELEMPTR && ptr->opcode != IR_OP_FIELDPTR)
+        return false;
+    if ((access->opcode != IR_OP_LOAD && access->opcode != IR_OP_STORE) ||
+        !ptr->result || ptr->result != (access->opcode == IR_OP_LOAD ? access->first : access->second) ||
+        lowering->use_counts[ptr->result] != 1 || wide_integer_bits(compiler, access->type))
+        return false;
+
+    uint64_t size = compiler->layouts[access->type].size;
+    uint8_t scale = size == 8 ? 3 : size == 4 ? 2 : size == 2 ? 1 : 0;
+    uint64_t stride = ptr->opcode == IR_OP_ELEMPTR ? compiler->layouts[ptr->type].size : 1;
+    uint64_t offset;
+    MirOperand address = mir_memory(MIR_NO_REG, 0);
+    if (ptr->opcode == IR_OP_FIELDPTR)
+        address.immediate = (int64_t)field_offset(compiler, ptr->type, ptr->extra);
+    else if (integer_constant(compiler, ptr->second, &offset))
+        address.immediate = (int64_t)(offset * stride);
+    else {
+        if (stride != 1 && stride != size) return false;
+        address.index = arm64_value(lowering, ptr->second, IR_ISIZE);
+        if (stride != 1) address.shift = scale;
+    }
+    if (!arm64_unscaled_offset(address.immediate) && !arm64_scaled_offset(address.immediate, scale))
+        return false;
+    address.reg = arm64_address(lowering, ptr->first);
+    lower_access(lowering, access, address);
+    return true;
 }
 
 /* ---------------- atomics ---------------- */
@@ -743,8 +779,11 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
         break;
     case IR_OP_SELECT: lower_select(lowering, instruction); break;
     case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, allocate_dynamic); break;
-    case IR_OP_LOAD: lower_load(lowering, instruction); break;
-    case IR_OP_STORE: lower_store(lowering, instruction); break;
+    case IR_OP_LOAD: case IR_OP_STORE: {
+        IrOperand ptr = instruction->opcode == IR_OP_LOAD ? instruction->first : instruction->second;
+        lower_access(lowering, instruction, mir_memory(arm64_address(lowering, ptr), 0));
+        break;
+    }
     case IR_OP_TLSADDR: lower_tls_address(lowering, instruction); break;
     case IR_OP_MEMCPY:
     case IR_OP_MEMMOVE:
@@ -794,7 +833,8 @@ static bool conditional_increment(Lowering *lowering, const IrInstruction *compa
 
 static uint32_t combine_instructions(Lowering *lowering, uint32_t block_index,
                                      const IrInstruction *instruction, uint32_t remaining) {
-    if (combine_binary(lowering, instruction, instruction + 1)) return 2;
+    if (combine_binary(lowering, instruction, instruction + 1) ||
+        combine_access(lowering, instruction, instruction + 1)) return 2;
     if (lower_scalar_comparison(lowering, instruction)) {
         const IrInstruction *next = instruction + 1;
         uint32_t use_count = lowering->use_counts[instruction->result];

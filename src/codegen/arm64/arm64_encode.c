@@ -50,10 +50,13 @@ static uint32_t add_register(uint32_t opcode, uint32_t dest, uint32_t base, uint
     return opcode | right << 16 | base << 5 | dest;
 }
 
+static uint32_t memory_opcode(bool load, unsigned scale, uint32_t reg) {
+    return 0x38000000 | (uint32_t)scale << 30 | (uint32_t)(reg >= MIR_FIRST_FLOAT) << 26 | (uint32_t)load << 22;
+}
+
 static void encode_memory(Encoder *encoder, bool load, unsigned scale, uint32_t reg, uint32_t base, int64_t offset) {
     bool floating = reg >= MIR_FIRST_FLOAT;
-    uint32_t opcode = 0x38000000 | (uint32_t)scale << 30 |
-                      (uint32_t)floating << 26 | (uint32_t)load << 22;
+    uint32_t opcode = memory_opcode(load, scale, reg);
     reg &= 31;
     if (arm64_scaled_offset(offset, scale)) {
         emit_word(encoder, opcode | 0x01000000 | ((uint32_t)offset >> scale) << 10 | base << 5 | reg);
@@ -328,6 +331,10 @@ static bool encode_instruction(Encoder *encoder, const MirInstruction *instructi
                 (memory->relocation != MIR_GOT && memory->relocation != MIR_GOTTPOFF &&
                  memory->relocation != MIR_TLVP && memory->relocation != MIR_DIRECT)) return false;
             emit_reloc(encoder, memory->symbol, kind, 0xf9400000 | base << 5 | first);
+        } else if (memory->index != MIR_NO_REG) {
+            uint32_t reg = load ? dest->reg : source->reg;
+            emit_word(encoder, memory_opcode(load, scale, reg) | 0x00206800 | memory->index << 16 |
+                      (uint32_t)(memory->shift != 0) << 12 | base << 5 | (reg & 31));
         } else {
             encode_memory(encoder, load, scale, load ? dest->reg : source->reg, base,
                           arm64_memory_offset(&encoder->frame, memory));
