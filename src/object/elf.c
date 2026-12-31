@@ -88,7 +88,7 @@ static const ElfReloc arm64_relocs[] = {
     {282, OBJ_REL_ARM64_JUMP26, false},              /* R_AARCH64_JUMP26 */
     {283, OBJ_REL_ARM64_CALL26, true},               /* R_AARCH64_CALL26 */
     {284, OBJ_REL_ARM64_LO12_16, false},             /* R_AARCH64_LDST16_ABS_LO12_NC */
-    {285, OBJ_REL_ARM64_LO12_32, false},             /* R_AARCH64_LDST32_ABS_LO12_NC */
+    {285, OBJ_REL_ARM64_LO12_32, true},              /* R_AARCH64_LDST32_ABS_LO12_NC */
     {286, OBJ_REL_ARM64_LO12_64, true},              /* R_AARCH64_LDST64_ABS_LO12_NC */
     {299, OBJ_REL_ARM64_LO12_128, false},            /* R_AARCH64_LDST128_ABS_LO12_NC */
     {311, OBJ_REL_ARM64_GOT_PAGE, true},             /* R_AARCH64_ADR_GOT_PAGE */

@@ -1,13 +1,22 @@
 # Ordered selects preserve the chosen operand on signed zeros and NaNs.
 # Output:
-data f64 $negative_zero = -0.0
 data f64 $positive_zero = 0.0
-data f32 $unit = 1.0
 data i32 $payload = 0x7fc0002a
+
+# Keep both literal widths in the machine code even at -O1.
+fn f64 $negative_zero() noinline {
+@entry:
+  ret -0.0
+}
+
+fn f32 $unit() noinline {
+@entry:
+  ret 1.0
+}
 
 export fn i32 $main() {
 @entry:
-  %z = load volatile f64 $negative_zero
+  %z = call f64 $negative_zero()
   %p = load volatile f64 $positive_zero
   %lt = flt f64 %p, %z
   %min = select f64 %lt, %p, %z
@@ -21,7 +30,7 @@ export fn i32 $main() {
 
   %raw = load volatile i32 $payload
   %n = bitcast i32 %raw to f32
-  %one = load volatile f32 $unit
+  %one = call f32 $unit()
   %less = flt f32 %n, %one
   %max = select f32 %less, %one, %n
   %bits = bitcast f32 %max to i32

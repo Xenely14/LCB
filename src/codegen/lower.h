@@ -28,7 +28,8 @@ typedef struct { WideReg quotient, remainder; } WideDivision;
 typedef struct {
     const char *label;
     uint64_t value;
-    uint32_t size, reg;
+    IrType type;
+    uint32_t reg;
 } Arm64Literal;
 
 typedef struct {

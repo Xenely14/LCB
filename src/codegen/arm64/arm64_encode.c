@@ -324,13 +324,22 @@ static bool encode_instruction(Encoder *encoder, const MirInstruction *instructi
         unsigned scale = arm64_memory_scale(instruction);
         uint32_t base = arm64_memory_base(memory);
         if (memory->symbol) {
-            uint8_t kind = memory->relocation == MIR_GOTTPOFF ? OBJ_REL_ARM64_TLS_IE_LO12 :
-                           memory->relocation == MIR_TLVP ? OBJ_REL_ARM64_TLV_LO12 :
-                           memory->relocation == MIR_DIRECT ? OBJ_REL_ARM64_LO12_64 : OBJ_REL_ARM64_GOT_LO12;
-            if (!load || scale != 3 || dest->reg >= MIR_FIRST_FLOAT || memory->immediate ||
-                (memory->relocation != MIR_GOT && memory->relocation != MIR_GOTTPOFF &&
-                 memory->relocation != MIR_TLVP && memory->relocation != MIR_DIRECT)) return false;
-            emit_reloc(encoder, memory->symbol, kind, 0xf9400000 | base << 5 | first);
+            uint8_t kind;
+            if (!load || memory->immediate) return false;
+            if (memory->relocation == MIR_DIRECT) {
+                if (scale != 2 && scale != 3) return false;
+                kind = scale == 2 ? OBJ_REL_ARM64_LO12_32 : OBJ_REL_ARM64_LO12_64;
+            } else {
+                if (scale != 3 || dest->reg >= MIR_FIRST_FLOAT) return false;
+                switch (memory->relocation) {
+                case MIR_GOT: kind = OBJ_REL_ARM64_GOT_LO12; break;
+                case MIR_GOTTPOFF: kind = OBJ_REL_ARM64_TLS_IE_LO12; break;
+                case MIR_TLVP: kind = OBJ_REL_ARM64_TLV_LO12; break;
+                default: return false;
+                }
+            }
+            word = memory_opcode(true, scale, dest->reg) | 0x01000000 | base << 5 | first;
+            emit_reloc(encoder, memory->symbol, kind, word);
         } else if (memory->index != MIR_NO_REG) {
             uint32_t reg = load ? dest->reg : source->reg;
             emit_word(encoder, memory_opcode(load, scale, reg) | 0x00206800 | memory->index << 16 |

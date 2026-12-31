@@ -13,61 +13,56 @@ enum { EXT_RAW, EXT_ZERO, EXT_SIGN };
 
 /* ---------------- symbol and pool addresses ---------------- */
 
-static uint32_t emit_direct_address(Lowering *lowering, const char *label) {
-    uint32_t reg = lower_new_reg(lowering, MIR_INT);
-    MirOperand symbol = {0};
-    symbol.kind = MIR_SYMBOL;
-    symbol.symbol = label;
-    symbol.relocation = MIR_DIRECT;
-    lower_emit(lowering, ARM64_ADRP, 8, mir_reg(reg), symbol);
-    lower_emit(lowering, ARM64_ADD_LOW, 8, mir_reg(reg), symbol);
-    return reg;
+/* ADRP supplies the page. A plain address adds the byte offset, while a
+ * load folds the scaled offset into LDR. The literal pool aligns numbers to 8. */
+static uint32_t page_value(Lowering *lowering, const char *name, uint8_t relocation, IrType load) {
+    uint32_t base = lower_new_reg(lowering, MIR_INT);
+    MirOperand label = {.kind = MIR_SYMBOL, .symbol = name, .relocation = relocation};
+    lower_emit(lowering, ARM64_ADRP, 8, mir_reg(base), label);
+    if (load == IR_VOID) {
+        lower_emit(lowering, ARM64_ADD_LOW, 8, mir_reg(base), label);
+        return base;
+    }
+    uint32_t result = load == IR_PTR ? base : lower_new_reg(lowering, MIR_FLOAT);
+    MirOperand slot = mir_memory(base, 0);
+    slot.symbol = name;
+    slot.relocation = relocation;
+    lower_emit(lowering, ARM64_LDR, load == IR_F32 ? 4 : 8, mir_reg(result), slot);
+    return result;
 }
 
 /* Materialize loop literals once in the entry block. Bound the number of
  * long-lived registers and leave small integer moves local. */
-static uint32_t literal(Lowering *lowering, const char *label, uint64_t value, uint32_t size) {
+static uint32_t literal(Lowering *lowering, const char *label, uint64_t value, IrType type) {
     uint32_t block = lowering->block, reg;
     bool cache = false;
     if (lowering->in_loop && (label || value > 65535)) {
         unsigned index;
         for (index = 0; index < lowering->arm64.literal_count; index++) {
             const Arm64Literal *entry = &lowering->arm64.literals[index];
-            if (size == entry->size && value == entry->value &&
+            if (type == entry->type && value == entry->value &&
                 (label ? entry->label && !strcmp(label, entry->label) : !entry->label)) return entry->reg;
         }
         cache = index < sizeof lowering->arm64.literals / sizeof *lowering->arm64.literals;
         if (cache) lowering->block = 0;
     }
     if (label) {
-        reg = emit_direct_address(lowering, label);
-        if (size) reg = arm64_load(lowering, reg, size, MIR_FLOAT);
+        reg = page_value(lowering, label, MIR_DIRECT, type);
     } else {
         reg = lower_new_reg(lowering, MIR_INT);
         lower_emit(lowering, ARM64_MOV, 8, mir_reg(reg), mir_immediate((int64_t)value));
     }
-    if (cache) lowering->arm64.literals[lowering->arm64.literal_count++] = (Arm64Literal){label, value, size, reg};
+    if (cache) lowering->arm64.literals[lowering->arm64.literal_count++] = (Arm64Literal){label, value, type, reg};
     lowering->block = block;
     return reg;
 }
 
 uint32_t arm64_number(Lowering *lowering, uint64_t value) {
-    return literal(lowering, NULL, value, 0);
+    return literal(lowering, NULL, value, IR_VOID);
 }
 
 static uint32_t direct_address(Lowering *lowering, const char *label) {
-    return literal(lowering, label, 0, 0);
-}
-
-static uint32_t load_page_slot(Lowering *lowering, const char *name, uint8_t relocation) {
-    uint32_t reg = lower_new_reg(lowering, MIR_INT);
-    MirOperand label = {.kind = MIR_SYMBOL, .symbol = name, .relocation = relocation};
-    MirOperand slot = mir_memory(reg, 0);
-    slot.symbol = name;
-    slot.relocation = relocation;
-    lower_emit(lowering, ARM64_ADRP, 8, mir_reg(reg), label);
-    lower_emit(lowering, ARM64_LDR, 8, mir_reg(reg), slot);
-    return reg;
+    return literal(lowering, label, 0, IR_VOID);
 }
 
 uint32_t arm64_symbol_address(Lowering *lowering, const IrSymbol *symbol) {
@@ -76,10 +71,10 @@ uint32_t arm64_symbol_address(Lowering *lowering, const IrSymbol *symbol) {
                         ir_symbol_exported(symbol);
     if (lowering->compiler->windows)
         return symbol->flags & IR_SYMBOL_IMPORT ?
-               load_page_slot(lowering, asm_import_name(lowering->compiler, name), MIR_DIRECT) :
+               page_value(lowering, asm_import_name(lowering->compiler, name), MIR_DIRECT, IR_PTR) :
                direct_address(lowering, name);
     return interposable || (symbol->flags & IR_SYMBOL_EXTERN) ?
-           load_page_slot(lowering, name, MIR_GOT) : direct_address(lowering, name);
+           page_value(lowering, name, MIR_GOT, IR_PTR) : direct_address(lowering, name);
 }
 
 MirOperand arm64_symbol_target(Lowering *lowering, const char *name) {
@@ -99,7 +94,7 @@ uint32_t arm64_value(Lowering *lowering, IrOperand operand, IrType type) {
     if (ir_type_is_float(type)) {
         uint32_t size = type == IR_F32 ? 4 : 8;
         double number = ir_constant(lowering->compiler->module, operand)->float_value;
-        return literal(lowering, pool_float(lowering->compiler, number, size), 0, size);
+        return literal(lowering, pool_float(lowering->compiler, number, size), 0, type);
     }
     if (integer_constant(lowering->compiler, operand, &value)) return arm64_number(lowering, value);
     constant = ir_constant(lowering->compiler->module, operand);
@@ -699,7 +694,7 @@ static void lower_tls_address(Lowering *lowering, const IrInstruction *instructi
         return;
     }
     if (lowering->compiler->macos) {
-        uint32_t descriptor = load_page_slot(lowering, asm_symbol_name(lowering->compiler, symbol->name), MIR_TLVP);
+        uint32_t descriptor = page_value(lowering, asm_symbol_name(lowering->compiler, symbol->name), MIR_TLVP, IR_PTR);
         uint32_t resolver = arm64_load(lowering, descriptor, 8, MIR_INT);
         lower_copy(lowering, X0, descriptor);
         arm64_emit_call(lowering, mir_reg(resolver), MIR_BIT(X0));
@@ -714,7 +709,7 @@ static void lower_tls_address(Lowering *lowering, const IrInstruction *instructi
         resolver->implicit_definitions = MIR_BIT(X0) | MIR_BIT(X1) | MIR_BIT(LR);
         base = lower_binary_reg(lowering, ARM64_ADD, 8, base, X0);
     } else if (symbol->flags & IR_SYMBOL_EXTERN) {
-        uint32_t offset = load_page_slot(lowering, symbol->name, MIR_GOTTPOFF);
+        uint32_t offset = page_value(lowering, symbol->name, MIR_GOTTPOFF, IR_PTR);
         base = lower_binary_reg(lowering, ARM64_ADD, 8, base, offset);
     } else {
         lower_emit(lowering, ARM64_ADD_TPREL_HIGH, 8, mir_reg(base), label);
@@ -789,7 +784,7 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
             if (s && s->kind == IR_SYMBOL_DATA && !s->flags && s->type == IR_PTR &&
                 !s->section && (!s->align || s->align >= 8)) {
                 const char *name = asm_symbol_name(compiler, s->name);
-                set_result(lowering, instruction, load_page_slot(lowering, name, MIR_DIRECT));
+                set_result(lowering, instruction, page_value(lowering, name, MIR_DIRECT, IR_PTR));
                 break;
             }
         }

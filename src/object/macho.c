@@ -514,7 +514,8 @@ static bool write_arm64_relocation(char *entry, const ObjReloc *reloc, uint32_t 
     case OBJ_REL_ARM64_CALL26:
     case OBJ_REL_ARM64_JUMP26: type = MACHO_ARM64_BRANCH26; break;
     case OBJ_REL_ARM64_ADRP: type = MACHO_ARM64_PAGE21; break;
-    case OBJ_REL_ARM64_LO12: case OBJ_REL_ARM64_LO12_64: type = MACHO_ARM64_PAGEOFF12; break;
+    case OBJ_REL_ARM64_LO12: case OBJ_REL_ARM64_LO12_32:
+    case OBJ_REL_ARM64_LO12_64: type = MACHO_ARM64_PAGEOFF12; break;
     case OBJ_REL_ARM64_GOT_PAGE: type = MACHO_ARM64_GOT_PAGE21; break;
     case OBJ_REL_ARM64_GOT_LO12: type = MACHO_ARM64_GOT_PAGEOFF12; break;
     case OBJ_REL_ARM64_TLV_PAGE: type = MACHO_ARM64_TLVP_PAGE21; break;
