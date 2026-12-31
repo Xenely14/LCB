@@ -187,6 +187,31 @@ static List *place_phis(Ssa *ssa) {
     return phis;
 }
 
+static bool is_variable(const Ssa *ssa, IrOperand operand) {
+    return !ir_is_constant(operand) && operand < ssa->local_count && ssa->variable[operand];
+}
+
+/* A return block cannot pass a value on. With a shared error exit, merging
+ * every inlined temporary here would create a quadratic number of inputs.
+ * Reuse current for block stamps until initial_values starts renaming. */
+static void prune_exit_phis(Ssa *ssa, uint32_t block, List *phis) {
+    IrBlock *body = &ssa->function->blocks.data[block];
+    if (ir_successor_count(ir_terminator(body))) return;
+    for (uint32_t i = 0; i < body->instructions.length; i++) {
+        IrInstruction *instruction = &body->instructions.data[i];
+        if (instruction->opcode == IR_OP_PHI) continue; /* reads occur on incoming edges */
+        IrOperand *operand;
+        for (uint32_t j = 0; (operand = ir_operand(ssa->function, instruction, j)); j++)
+            if (is_variable(ssa, *operand)) ssa->current[*operand] = block + 1;
+    }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < phis->length; i++) {
+        uint32_t variable = phis->data[i];
+        if (ssa->current[variable] == block + 1) phis->data[kept++] = variable;
+    }
+    phis->length = kept;
+}
+
 /* Puts the new phi instructions at the start of their blocks. Their result and
  * incoming values name the variable until renaming gets to them. */
 static void insert_phis(Ssa *ssa) {
@@ -198,6 +223,7 @@ static void insert_phis(Ssa *ssa) {
     for (block = 0; block < function->blocks.length; block++) {
         IrBlock *body = &function->blocks.data[block];
         VECTOR(IrInstruction) instructions = {0};
+        if (phis[block].length) prune_exit_phis(ssa, block, &phis[block]);
         if (!phis[block].length) continue;
         for (index = 0; index < phis[block].length; index++) {
             IrInstruction phi = {0};
@@ -222,10 +248,6 @@ static void insert_phis(Ssa *ssa) {
 }
 
 /* ---------------- renaming ---------------- */
-
-static bool is_variable(const Ssa *ssa, IrOperand operand) {
-    return !ir_is_constant(operand) && operand < ssa->local_count && ssa->variable[operand];
-}
 
 /* Each assignment gets its own local index. */
 static uint32_t new_version(Ssa *ssa, uint32_t variable) {

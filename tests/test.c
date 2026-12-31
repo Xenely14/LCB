@@ -9,6 +9,7 @@
 #include "../src/files.h"
 #include "../src/object/bytes.h"
 #include "../src/object/object.h"
+#include "../src/optimize/optimize.h"
 #include "errors.h"
 #include "roundtrip.h"
 
@@ -517,6 +518,33 @@ static void check_load_reuse(void) {
     if (module) ir_module_free(module);
 }
 
+static void check_exit_phis(void) {
+    const char source[] =
+        "export fn i32 $choose(i1 %flag) {\n@entry:\n  br %flag, @a, @b\n"
+        "@a:\n  %tmp = copy i32 1\n  %x = add i32 %tmp, 10\n  jmp @exit\n"
+        "@b:\n  %tmp = copy i32 2\n  %x = add i32 %tmp, 20\n  jmp @exit\n"
+        "@exit:\n  ret %x\n}\n";
+    IrError error = {0};
+    IrModule *module = ir_parse(source, sizeof source - 1, &error);
+    Arena arena = {0};
+    bool ok = module && ir_verify(module, &error);
+    if (ok) {
+        IrFunction *fn = module->symbols.data[0].function;
+        ssa_build(module, fn, &arena);
+        /* Only x crosses the join. Check before dead code removal hides tmp. */
+        const IrBlock *join = &fn->blocks.data[3];
+        const IrInstruction *phi = join->instructions.data;
+        ok = join->instructions.length == 2 && phi->opcode == IR_OP_PHI &&
+             phi->count == 2 && phi->result == ir_terminator(join)->first;
+    }
+    if (!ok) {
+        fprintf(stderr, "expected one two-way exit phi: %s\n", error.message);
+        failures++;
+    }
+    arena_free(&arena);
+    if (module) ir_module_free(module);
+}
+
 static void check_function_emission(void) {
     const char source[] = "fn f64 $identity(f64 %value) dllexport {\n@entry:\n ret %value\n}\n";
     IrError error;
@@ -685,6 +713,7 @@ int main(int argc, char **argv) {
     check_coff_relocations();
     check_constant_loads();
     check_load_reuse();
+    check_exit_phis();
     check_function_emission();
     check_atomic_api();
     check_target_diagnostics();
