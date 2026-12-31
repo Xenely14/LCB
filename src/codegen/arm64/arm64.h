@@ -12,6 +12,8 @@ enum { X0, X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, X11, X12, X13, X14, X15,
        SP };
 
 enum { ARM64_SHIFT_LSR = 64, ARM64_SHIFT_ASR = 128, ARM64_SHIFT_MASK = 63 };
+/* MirOperand.scale holds the register offset encoding for indexed loads and stores. */
+enum { ARM64_INDEX_UXTW = 2, ARM64_INDEX_LSL = 3, ARM64_INDEX_SXTW = 6 };
 
 /* Scalar use only. AAPCS64 preserves the low 64 bits of v8..v15. */
 enum { V0 = MIR_FIRST_FLOAT, V8 = V0 + 8, V15 = V0 + 15 };

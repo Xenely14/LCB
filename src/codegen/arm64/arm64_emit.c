@@ -188,8 +188,11 @@ static void print_memory(Emitter *emitter, const MirOperand *operand) {
         print_symbol(emitter, operand->symbol, operand->relocation, SYMBOL_PAGE_OFFSET);
     } else if (operand->index != MIR_NO_REG) {
         buffer_string(assembly, ", ");
-        print_register(emitter, operand->index, 8);
-        if (operand->shift) buffer_printf(assembly, ", lsl #%u", (unsigned)operand->shift);
+        bool word = operand->scale != ARM64_INDEX_LSL;
+        print_register(emitter, operand->index, word ? 4 : 8);
+        if (word) buffer_string(assembly, operand->scale == ARM64_INDEX_SXTW ? ", sxtw" : ", uxtw");
+        if (operand->shift)
+            buffer_printf(assembly, word ? " #%u" : ", lsl #%u", (unsigned)operand->shift);
     } else {
         int64_t displacement = arm64_memory_offset(&emitter->frame, operand);
         if (displacement) buffer_printf(assembly, ", #%lld", (long long)displacement);

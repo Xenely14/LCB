@@ -342,8 +342,9 @@ static bool encode_instruction(Encoder *encoder, const MirInstruction *instructi
             emit_reloc(encoder, memory->symbol, kind, word);
         } else if (memory->index != MIR_NO_REG) {
             uint32_t reg = load ? dest->reg : source->reg;
-            emit_word(encoder, memory_opcode(load, scale, reg) | 0x00206800 | memory->index << 16 |
-                      (uint32_t)(memory->shift != 0) << 12 | base << 5 | (reg & 31));
+            emit_word(encoder, memory_opcode(load, scale, reg) | 0x00200800 | memory->index << 16 |
+                      (uint32_t)memory->scale << 13 | (uint32_t)(memory->shift != 0) << 12 |
+                      base << 5 | (reg & 31));
         } else {
             encode_memory(encoder, load, scale, load ? dest->reg : source->reg, base,
                           arm64_memory_offset(&encoder->frame, memory));

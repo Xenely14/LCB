@@ -515,8 +515,10 @@ static void lower_access(Lowering *lowering, const IrInstruction *instruction, M
 
 /* A single adjacent use needs neither an address register nor a lifetime
  * analysis. A register index can scale by one byte or the access width. */
-static bool combine_access(Lowering *lowering, const IrInstruction *ptr, const IrInstruction *access) {
+static bool combine_access(Lowering *lowering, const IrInstruction *ptr, const IrInstruction *ext) {
     Compiler *compiler = lowering->compiler;
+    const IrInstruction *access = ptr + 1;
+    if (ext && (ptr->opcode == IR_OP_FIELDPTR || ptr->second != ext->result)) return false;
     if (ptr->opcode != IR_OP_PTRADD && ptr->opcode != IR_OP_ELEMPTR && ptr->opcode != IR_OP_FIELDPTR)
         return false;
     if ((access->opcode != IR_OP_LOAD && access->opcode != IR_OP_STORE) ||
@@ -535,7 +537,13 @@ static bool combine_access(Lowering *lowering, const IrInstruction *ptr, const I
         address.immediate = (int64_t)(offset * stride);
     else {
         if (stride != 1 && stride != size) return false;
-        address.index = arm64_value(lowering, ptr->second, IR_ISIZE);
+        if (ext) {
+            address.index = arm64_value(lowering, ext->first, IR_I32);
+            address.scale = ext->opcode == IR_OP_SEXT ? ARM64_INDEX_SXTW : ARM64_INDEX_UXTW;
+        } else {
+            address.index = arm64_value(lowering, ptr->second, IR_ISIZE);
+            address.scale = ARM64_INDEX_LSL;
+        }
         if (stride != 1) address.shift = scale;
     }
     if (!arm64_unscaled_offset(address.immediate) && !arm64_scaled_offset(address.immediate, scale))
@@ -845,7 +853,11 @@ static bool conditional_increment(Lowering *lowering, const IrInstruction *compa
 static uint32_t combine_instructions(Lowering *lowering, uint32_t block_index,
                                      const IrInstruction *instruction, uint32_t remaining) {
     if (combine_binary(lowering, instruction, instruction + 1) ||
-        combine_access(lowering, instruction, instruction + 1)) return 2;
+        combine_access(lowering, instruction, NULL)) return 2;
+    if (remaining > 2 && (instruction->opcode == IR_OP_SEXT || instruction->opcode == IR_OP_ZEXT) &&
+        instruction->type == IR_I32 && instruction->extra == IR_ISIZE && instruction->result &&
+        lowering->use_counts[instruction->result] == 1 &&
+        combine_access(lowering, instruction + 1, instruction)) return 3;
     if (lower_scalar_comparison(lowering, instruction)) {
         const IrInstruction *next = instruction + 1;
         uint32_t use_count = lowering->use_counts[instruction->result];

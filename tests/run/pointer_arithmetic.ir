@@ -35,7 +35,9 @@ export fn i32 $probe(isize %index, isize %bytes) noinline {
 
   # Indexed float stores, byte offsets and a stride unlike the load width.
   %slots = alloca f64, 2
-  %slot = elemptr f64 %slots, %index
+  %word_index = trunc isize %index to i32
+  %unsigned = zext i32 %word_index to isize
+  %slot = elemptr f64 %slots, %unsigned
   store volatile f64 13.0, %slot
   %fixed = ptradd %slots, 8
   %real = load volatile f64 %fixed
@@ -43,7 +45,9 @@ export fn i32 $probe(isize %index, isize %bytes) noinline {
   %pos = elemptr i32 $numbers, %index
   %half = load volatile i16 %pos
   %small = zext i16 %half to i32
-  %from_end = ptradd %last, %bytes
+  %word_bytes = trunc isize %bytes to i32
+  %signed = sext i32 %word_bytes to isize
+  %from_end = ptradd %last, %signed
   %again = load volatile i32 %from_end
   %sum = add i32 %whole, %small
   %extra = add i32 %sum, %again
