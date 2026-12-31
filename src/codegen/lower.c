@@ -210,6 +210,77 @@ static uint32_t lower_phi_results(Lowering *lowering, const IrBlock *block) {
     return index;
 }
 
+static bool frame_address(const MirInstruction *in, int lea) {
+    const MirOperand *dst = in->operands, *src = dst + 1;
+    return in->opcode == lea && dst->kind == MIR_REG && mir_is_reg(dst->reg) &&
+           dst->reg >= MIR_PHYSICAL_COUNT && dst->index == MIR_NO_REG &&
+           src->kind == MIR_MEMORY && src->reg == MIR_FRAME && src->index == MIR_NO_REG;
+}
+
+/* 0 means unseen, 1 means used at entry or in multiple blocks. Count
+ * redefinitions too, including the second input of two-address operations. */
+static void note_block(uint32_t *owner, uint32_t reg, uint32_t block) {
+    if (!mir_is_reg(reg) || reg < MIR_PHYSICAL_COUNT) return;
+    if (!block || (owner[reg] && owner[reg] != block)) block = 1;
+    owner[reg] = block;
+}
+
+/* Inlining can leave hundreds of frame addresses live at once. Keep the
+ * slots, but compute each address in its sole consuming block. Restrict
+ * this to forward-only control flow so no address moves into a loop. */
+static void sink_frame_addresses(MirFunction *fn, int lea) {
+    if (!fn->frame_size || fn->blocks.length <= 2) return;
+    MirBlock *entry = &fn->blocks.data[1]; /* block 0 receives parameters */
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < entry->instructions.length; i++)
+        count += frame_address(&entry->instructions.data[i], lea);
+    if (count < 16) return; /* Skip the extra scan on small frames. */
+
+    size_t regs = (size_t)MIR_PHYSICAL_COUNT + fn->classes.length;
+    uint32_t *owner = arena_array(&fn->arena, regs, sizeof *owner);
+    for (uint32_t b = 0; b < fn->blocks.length; b++) {
+        const MirBlock *body = &fn->blocks.data[b];
+        for (uint32_t i = 0; i < body->successors.length; i++)
+            if (body->successors.data[i] <= b) return;
+        for (uint32_t i = 0; i < body->instructions.length; i++) {
+            const MirInstruction *in = &body->instructions.data[i];
+            if (body == entry && frame_address(in, lea)) continue;
+            /* Inline asm also has explicit moves for its virtual inputs. */
+            for (int j = 0; j < 2; j++) {
+                const MirOperand *op = &in->operands[j];
+                if (op->kind != MIR_REG && op->kind != MIR_MEMORY) continue;
+                note_block(owner, op->reg, b);
+                note_block(owner, op->index, b);
+            }
+        }
+    }
+
+    /* Make room once per block. Most blocks can reuse their storage. */
+    uint32_t *prefix = arena_array(&fn->arena, fn->blocks.length, sizeof *prefix);
+    for (uint32_t i = 0; i < entry->instructions.length; i++) {
+        const MirInstruction *in = &entry->instructions.data[i];
+        if (frame_address(in, lea)) prefix[owner[in->operands[0].reg]]++;
+    }
+    for (uint32_t b = 2; b < fn->blocks.length; b++) {
+        if (!prefix[b]) continue;
+        MirBlock *body = &fn->blocks.data[b];
+        MirInstruction *old = body->instructions.data;
+        uint32_t length = body->instructions.length + prefix[b];
+        if (length > body->instructions.capacity) VECTOR_INIT(&fn->arena, body->instructions, length);
+        memmove(body->instructions.data + prefix[b], old, body->instructions.length * sizeof *old);
+        body->instructions.length = length;
+        prefix[b] = 0;
+    }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < entry->instructions.length; i++) {
+        MirInstruction *in = &entry->instructions.data[i];
+        uint32_t b = frame_address(in, lea) ? owner[in->operands[0].reg] : 0;
+        if (b > 1) fn->blocks.data[b].instructions.data[prefix[b]++] = *in;
+        else entry->instructions.data[kept++] = *in;
+    }
+    entry->instructions.length = kept;
+}
+
 void lower_blocks(Lowering *lowering, const uint32_t *loop_ends,
                   LowerInstruction lower_instruction, CombineInstructions combine) {
     const IrFunction *function = lowering->function;
@@ -259,6 +330,7 @@ void lower_blocks(Lowering *lowering, const uint32_t *loop_ends,
     lowering->block = prologue;
     lower_jump(lowering, mir_pending_block(0));
     mir_link_blocks(lowering->machine, lowering->block_starts, lowering->ops->jump, lowering->ops->branch);
+    if (lowering->block_starts[0] == 1) sink_frame_addresses(lowering->machine, lowering->ops->lea);
 }
 
 void lower_count_locals(Lowering *lowering, unsigned flags) {

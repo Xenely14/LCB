@@ -1,0 +1,56 @@
+# Output:
+
+# Each inlined call needs a distinct slot. Its address is used in one
+# block, while the address of the running total crosses all the branches.
+fn $increment(ptr %p, i32 %v) noinline {
+@entry:
+  %next = add i32 %v, 1
+  store i32 %next, %p
+  ret
+}
+
+fn i32 $bump(i32 %v) noinline {
+@entry:
+  %next = add i32 %v, 1
+  ret %next
+}
+
+fn i32 $step(i32 %v) inline {
+@entry:
+  %p = alloca i32
+  call $increment(ptr %p, i32 %v)
+  %next = load i32 %p
+  %even = and i32 %next, 1
+  %test = eq i32 %even, 0
+  br %test, @adjust, @keep
+@adjust:
+  %result = call i32 $bump(i32 %next)
+  ret %result
+@keep:
+  ret %next
+}
+
+fn i32 $four(i32 %v) inline {
+@entry:
+  %a = call i32 $step(i32 %v)
+  %b = call i32 $step(i32 %a)
+  %c = call i32 $step(i32 %b)
+  %d = call i32 $step(i32 %c)
+  ret %d
+}
+
+export fn i32 $main() {
+@entry:
+  %total = alloca i32
+  call $increment(ptr %total, i32 0)
+  %start = load i32 %total
+  %a = call i32 $four(i32 %start)
+  %b = call i32 $four(i32 %a)
+  %c = call i32 $four(i32 %b)
+  %d = call i32 $four(i32 %c)
+  %e = call i32 $four(i32 %d)
+  call $increment(ptr %total, i32 %e)
+  %result = load i32 %total
+  %status = sub i32 %result, 42
+  ret %status
+}
