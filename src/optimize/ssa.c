@@ -146,8 +146,9 @@ static List *dominance_frontiers(Ssa *ssa) {
             uint32_t runner = cfg->predecessors[edge];
             for (; runner != cfg->tree[block].parent; runner = cfg->tree[runner].parent) {
                 List *frontier = &frontiers[runner];
-                if (!frontier->length || frontier->data[frontier->length - 1] != block)
-                    VECTOR_PUSH(ssa->arena, *frontier, block);
+                /* A previous predecessor already covered the rest of this path. */
+                if (frontier->length && frontier->data[frontier->length - 1] == block) break;
+                VECTOR_PUSH(ssa->arena, *frontier, block);
             }
         }
     }
