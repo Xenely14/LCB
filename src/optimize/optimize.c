@@ -22,8 +22,9 @@ static bool can_replace_with(const IrModule *module, IrOperand value) {
            kind == IR_CONSTANT_NULL;
 }
 
-/* A branch on a constant becomes a jump. */
-static bool simplify_branch(const Optimizer *optimizer, IrInstruction *instruction) {
+/* A branch with a known outcome becomes a jump. */
+static bool simplify_branch(const Optimizer *optimizer, IrInstruction *instruction,
+                            const Cfg *cfg, uint32_t block) {
     const IrFunction *function = optimizer->function;
     const IrConstant *constant;
     uint32_t target, index;
@@ -50,6 +51,13 @@ static bool simplify_branch(const Optimizer *optimizer, IrInstruction *instructi
                 }
             }
         }
+    } else if (instruction->opcode == IR_OP_BR && block && cfg->first[block + 1] == cfg->first[block] + 1) {
+        /* The sole incoming edge fixes the value of the same SSA condition. */
+        uint32_t from = cfg->predecessors[cfg->first[block]];
+        const IrInstruction *prev = ir_terminator(&function->blocks.data[from]);
+        if (prev->opcode != IR_OP_BR || prev->first != instruction->first || prev->second == prev->third)
+            return false;
+        target = prev->second == block ? instruction->second : instruction->third;
     } else {
         return false;
     }
@@ -94,7 +102,7 @@ static bool simplify_instructions(Optimizer *optimizer) {
                  (operand = ir_operand(function, instruction, operand_index)) != NULL;
                  operand_index++)
                 *operand = ir_resolve(optimizer->replacements, *operand);
-            if (simplify_branch(optimizer, instruction)) {
+            if (simplify_branch(optimizer, instruction, &cfg, block)) {
                 folded = changed = true;
                 continue;
             }

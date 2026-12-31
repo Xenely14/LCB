@@ -452,7 +452,7 @@ static void check_target_diagnostics(void) {
     }
 }
 
-static void check_constant_loads(void) {
+static void check_folding(void) {
     const char source[] =
         "const i32 $count = 37\nconst i32 $empty = zero\n"
         "const f32 $scale = 1.5\nexport const i32 $public = 3\ndata i32 $state = 4\n"
@@ -464,7 +464,11 @@ static void check_constant_loads(void) {
         "export fn i32 $read() {\n@entry:\n"
         "  %v = load volatile i32 $count\n  %p = load i32 $public\n"
         "  %s = load i32 $state\n  %r = add i32 %p, %s\n  ret %r\n}\n"
-        "export fn i8 $byte() {\n@entry:\n  %b = load i8 $count\n  ret %b\n}\n";
+        "export fn i8 $byte() {\n@entry:\n  %b = load i8 $count\n  ret %b\n}\n"
+        "export fn i32 $repeat(i1 %flag) {\n@entry:\n  br %flag, @left, @right\n"
+        "@left:\n  br %flag, @join, @bad\n@right:\n  br %flag, @bad, @join\n"
+        "@join:\n  br %flag, @yes, @no\n"
+        "@yes:\n  ret 17\n@no:\n  ret 19\n@bad:\n  ret 99\n}\n";
     IrError error = {0};
     IrModule *module = ir_parse(source, sizeof source - 1, &error);
     size_t length;
@@ -472,8 +476,9 @@ static void check_constant_loads(void) {
                  ir_verify(module, &error) ? ir_print(module, &length) : NULL;
     if (!text || !strstr(text, "ret 42\n") || !strstr(text, "ret 6.0\n") ||
         !strstr(text, "load volatile i32 $count") || !strstr(text, "load i8 $count") ||
-        !strstr(text, "load i32 $state") || !strstr(text, "load i32 $public")) {
-        fprintf(stderr, "constant load folding: %s\n", text ? text : error.message);
+        !strstr(text, "load i32 $state") || !strstr(text, "load i32 $public") ||
+        !strstr(text, "ret 17\n") || !strstr(text, "ret 19\n") || strstr(text, "ret 99\n")) {
+        fprintf(stderr, "instruction folding: %s\n", text ? text : error.message);
         failures++;
     }
     free(text);
@@ -711,7 +716,7 @@ int main(int argc, char **argv) {
     check_elf_relocations(IR_TARGET_X86_32_LINUX);
     check_elf_relocations(IR_TARGET_X86_64_LINUX);
     check_coff_relocations();
-    check_constant_loads();
+    check_folding();
     check_load_reuse();
     check_exit_phis();
     check_function_emission();
