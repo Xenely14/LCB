@@ -114,7 +114,7 @@ Declare all external symbols. The declaration controls how the symbol is accesse
 - `valist %name` is a parameter that receives a `va_list` as C passes it (see Calls). Inside the function it is used like a list made with `alloca :va_list`.
 - `env %ctx` is an optional first parameter for closures.
 - `...` is the last parameter of a variadic function.
-- Attributes: `inline`, `noinline`, `noreturn`, `align N`, `section "..."`, `dllexport`.
+- Function attributes include `inline`, `noinline`, `naked`, `noreturn`, `align N`, `section "..."` and `dllexport`.
 - The first block is the entry point.
 
 ## 8. Values and variables
@@ -309,6 +309,44 @@ asm "cli" []
 - x86 uses Intel syntax, ARM and RISC-V the usual GNU as syntax.
 - Only one output for now. `asm` is never removed.
 - Labels inside a template must be numeric (`1:`, `1b`), otherwise they would be defined twice after inlining.
+
+### Naked functions
+
+Use `naked` when the assembly author supplies the complete function body.
+The signature and `cc` still determine how a caller passes arguments and
+receives the result. For example, on x86-64 the two integer arguments of
+`cc(win64)` arrive in `ecx` and `edx`.
+
+```
+export fn cc(win64) i32 $sum(i32 %a, i32 %b) naked {
+@entry:
+    asm "mov eax, ecx\nadd eax, edx\nret" []
+    unreachable
+}
+```
+
+The single block contains a literal `asm` with empty constraints followed
+by `unreachable`. The terminator ends the IR block and emits no instruction.
+The assembly must transfer control explicitly. LCB supplies the symbol,
+section and alignment. It emits no prologue, epilogue, return, parameter
+moves, spills or unwind record. Keep the stack and preserved registers
+consistent with the calling convention. On Windows, use a leaf function
+when relying on the absence of unwind metadata.
+
+A naked function cannot use `extern`, `inline`, `env` or `cc(fast)`. It never
+inlines. Its assembly has no template substitutions. External references
+written inside the string are invisible to IR optimizations.
+
+Assembly output preserves the body, switching to Intel syntax on x86.
+Native objects support a subset of assembly. On x86 use lowercase names,
+32-bit or 64-bit general registers, `mov`, `lea`, `imul`, integer arithmetic
+and logic, `push`, `pop`, `nop` and `ret` with an optional byte count.
+A register destination can read from `[base + displacement]`. Immediate
+sources work with `mov` and the basic arithmetic and logic instructions.
+AArch64 and RV64 use their existing scalar assembly encoders plus `ret`.
+For an instruction outside these subsets, emit assembly and use a target
+assembler. IR verification checks the body shape. The author is responsible
+for instruction semantics, register preservation and control flow.
 
 ## 15. What is undefined
 

@@ -35,7 +35,8 @@ bool asm_text_word(AsmText *statement, char *word, size_t capacity) {
     start = end = statement->next;
     while (end < statement->end &&
            ((*end >= '0' && *end <= '9') || (*end >= 'a' && *end <= 'z') ||
-            (*end >= 'A' && *end <= 'Z') || *end == '_' || *end == '.' || *end == '-' || *end == '+'))
+            (*end >= 'A' && *end <= 'Z') || *end == '_' || *end == '.' ||
+            (end == start && (*end == '-' || *end == '+'))))
         end++;
     size = (size_t)(end - start);
     if (!size || size >= capacity) return false;

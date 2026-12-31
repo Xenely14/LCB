@@ -163,8 +163,55 @@ static bool target_symbol_supported(Compiler *compiler, const IrSymbol *symbol) 
     return !compiler->failed;
 }
 
+/* Use normal symbol naming and sections, but never allocate registers, build
+ * a frame, invent a return instruction or describe a frame to the unwinder. */
+static void generate_naked(Compiler *compiler, Object *object, const IrSymbol *symbol) {
+    const IrFunction *fn = symbol->function;
+    const IrInstruction *instruction = fn->blocks.data[0].instructions.data;
+    const IrAsm *body = &fn->inline_asms.data[instruction->extra];
+    IrTarget target = compiler->target;
+    bool arm = ir_target_is_arm64(target), rv = target == IR_TARGET_RISCV64_LINUX;
+    if (!ir_target_supports_convention(target, fn->calling_convention)) {
+        compile_error(compiler, symbol->line, "calling convention of naked $%s is unavailable on %s",
+                      symbol->name, ir_target_name(target));
+        return;
+    }
+    if (!object) {
+        Buffer *out = &compiler->assembly;
+        if (ir_target_is_win32(target)) compiler->x86_32_inline_asm = true;
+        emit_function_start(compiler, symbol);
+        if (!arm && !rv) buffer_string(out, "\t.intel_syntax noprefix\n");
+        buffer_put(out, body->text, body->length);
+        buffer_string(out, "\n");
+        if (!arm && !rv) buffer_string(out, "\t.att_syntax prefix\n");
+        emit_function_end(compiler, symbol);
+        return;
+    }
+
+    ObjSection *section = function_section(compiler, object, symbol);
+    uint32_t align = symbol->align ? symbol->align : (arm || rv ? 4 : 16);
+    if (section->align < align) section->align = align;
+    buffer_align(&section->data, align);
+    size_t start = section->data.length;
+    const char *text = arena_strndup(&compiler->arena, body->text, body->length);
+    bool ok = arm ? arm64_naked(section, text) : rv ? riscv64_naked(section, text) :
+              x86_naked(&section->data, text, ir_target_pointer_bits(target) == 32);
+    if (!ok || section->data.length == start) {
+        compile_error(compiler, instruction->line, "$%s has empty or unsupported naked asm, "
+                      "use assembly output with a target assembler", symbol->name);
+        return;
+    }
+    uint32_t id = object_symbol(object, asm_symbol_name(compiler, symbol->name));
+    object_define(object, id, (uint32_t)(section - object->sections.data), start, object_symbol_flags(symbol));
+    object->symbols.data[id].size = section->data.length - start;
+}
+
 static void generate_function(Compiler *compiler, Object *object, const IrSymbol *symbol,
                               uint32_t index) {
+    if (symbol->function->flags & IR_FUNCTION_NAKED) {
+        generate_naked(compiler, object, symbol);
+        return;
+    }
     IrSymbol function = *symbol;
     Arena scratch = {0};
     IrTarget target = compiler->target;

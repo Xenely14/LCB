@@ -456,6 +456,7 @@ static void print_function(Printer *printer, const IrSymbol *symbol) {
     print_string(printer, ")");
     if (function->flags & IR_FUNCTION_INLINE) print_string(printer, " inline");
     if (function->flags & IR_FUNCTION_NOINLINE) print_string(printer, " noinline");
+    if (function->flags & IR_FUNCTION_NAKED) print_string(printer, " naked");
     if (function->flags & IR_FUNCTION_NORETURN) print_string(printer, " noreturn");
     print_attributes(printer, symbol);
     if (!(symbol->flags & IR_SYMBOL_EXTERN)) {

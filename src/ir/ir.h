@@ -385,6 +385,22 @@ enum {
 };
 enum { IR_EXTENSION_NONE, IR_EXTENSION_SEXT, IR_EXTENSION_ZEXT };
 
+/* Explicit ABIs that can be requested on this target. The internal fast
+ * convention is available to ordinary functions only. */
+static inline bool ir_target_supports_convention(IrTarget target, uint8_t cc) {
+    switch (cc) {
+    case IR_CONVENTION_C: case IR_CONVENTION_FAST:
+        return true;
+    case IR_CONVENTION_SYSV64: case IR_CONVENTION_WIN64:
+        return ir_target_is_x64_elf(target) || target == IR_TARGET_X86_64_WINDOWS ||
+               target == IR_TARGET_X86_64_MACOS;
+    case IR_CONVENTION_CDECL: case IR_CONVENTION_STDCALL:
+    case IR_CONVENTION_FASTCALL: case IR_CONVENTION_THISCALL:
+        return ir_target_is_win32(target) || target == IR_TARGET_X86_32_LINUX;
+    default: return false;
+    }
+}
+
 extern const char *const ir_order_names[IR_ORDER_COUNT];
 extern const char *const ir_convention_names[IR_CONVENTION_COUNT];
 
@@ -452,6 +468,7 @@ typedef struct {
 #define IR_FUNCTION_VARIADIC 8u
 #define IR_FUNCTION_ENV 16u
 #define IR_FUNCTION_OPTIMIZED 32u /* enables target-dependent instruction selection */
+#define IR_FUNCTION_NAKED 64u /* one literal asm body, no compiler-generated frame */
 
 typedef struct {
     IrType return_type;

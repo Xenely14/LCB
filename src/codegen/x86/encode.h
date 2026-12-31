@@ -43,5 +43,6 @@ bool x86_function_object(Compiler *compiler, Object *object, const IrSymbol *sym
                          uint32_t index);
 bool x86_32_function_object(Compiler *compiler, Object *object, const IrSymbol *symbol);
 void x86_32_write_got_thunk(Object *object, const char *name);
+bool x86_naked(Buffer *output, const char *text, bool mode32);
 
 #endif

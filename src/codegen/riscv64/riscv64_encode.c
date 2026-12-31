@@ -189,6 +189,7 @@ static bool encode_asm_statement(Encoder *encoder, AsmText *statement) {
     unsigned index;
     if (!asm_text_word(statement, name, sizeof name)) return false;
     if (!strcmp(name, "nop")) word = 0x13;
+    else if (!strcmp(name, "ret")) word = 0x00008067;
     else if (!strcmp(name, "ecall")) word = 0x73;
     else if (!strcmp(name, "ebreak")) word = 0x00100073u;
     else if (!strcmp(name, "fence")) word = 0x0ff0000fu;
@@ -459,6 +460,11 @@ static bool encode_body(Compiler *compiler, Encoder *encoder, const IrSymbol *sy
         }
     }
     return true;
+}
+
+bool riscv64_naked(ObjSection *section, const char *text) {
+    Encoder encoder = {.text = section};
+    return encode_asm(&encoder, text);
 }
 
 bool riscv64_function_object(Compiler *compiler, Object *object, const IrSymbol *symbol) {

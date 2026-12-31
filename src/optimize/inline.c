@@ -158,7 +158,7 @@ static void summarize_function(CallGraph *graph, uint32_t symbol_index, IrError 
             info->size = size > INLINE_LOOP_BUDGET ? INLINE_LOOP_BUDGET + 1 : (uint32_t)size;
         }
     }
-    if (blocked || (function->flags & IR_FUNCTION_NOINLINE)) return;
+    if (blocked || (function->flags & (IR_FUNCTION_NOINLINE | IR_FUNCTION_NAKED))) return;
     info->eligible = (function->flags & IR_FUNCTION_INLINE) || info->size <= INLINE_SIZE_LIMIT;
     if (info->eligible || ir_symbol_exported(symbol) || info->calls != 1) return;
     if (info->size <= INLINE_ONCE_LIMIT) {

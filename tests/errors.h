@@ -9,6 +9,12 @@ typedef struct {
 } ErrorCase;
 
 static const ErrorCase error_cases[] = {
+    {1, "naked", "extern fn $f() naked\n"},
+    {1, "naked", "fn $f() inline naked {\n@entry:\n asm \"ret\" []\n unreachable\n}\n"},
+    {1, "naked", "fn $f() naked {\n@entry:\n ret\n}\n"},
+    {1, "naked", "fn $f() naked {\n@entry:\n asm \"ret\" []\n ret\n}\n"},
+    {3, "naked asm", "fn $f() naked {\n@entry:\n asm \"ret\" [in(reg) i32 1]\n unreachable\n}\n"},
+    {3, "naked asm", "fn $f() naked {\n@entry:\n asm \"\" []\n unreachable\n}\n"},
     {1, "number has no digits", "data i32 $x = 0x"},
     {1, "does not fit in 128 bits", "data i128 $x = 340282366920938463463374607431768211456"},
     {1, "does not fit in 128 bits", "data i128 $x = -170141183460469231731687303715884105729"},

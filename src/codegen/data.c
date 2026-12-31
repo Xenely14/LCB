@@ -400,16 +400,18 @@ void emit_function_start(Compiler *compiler, const IrSymbol *symbol) {
         directive(assembly, "\t.type ", name, ", @function\n");
     }
     /* ARM64 places the label before .seh_proc, x64 places it after. */
-    if (compiler->target == IR_TARGET_X86_64_WINDOWS) directive(assembly, "\t.seh_proc ", name, "\n");
+    bool seh = compiler->windows && !(symbol->function->flags & IR_FUNCTION_NAKED);
+    if (seh && compiler->target == IR_TARGET_X86_64_WINDOWS) directive(assembly, "\t.seh_proc ", name, "\n");
     append_asm_name(assembly, name);
     buffer_string(assembly, ":\n");
-    if (compiler->target == IR_TARGET_AARCH64_WINDOWS) directive(assembly, "\t.seh_proc ", name, "\n");
+    if (seh && arm64) directive(assembly, "\t.seh_proc ", name, "\n");
 }
 
 void emit_function_end(Compiler *compiler, const IrSymbol *symbol) {
     Buffer *assembly = &compiler->assembly;
     if (compiler->windows) {
-        if (!ir_target_is_win32(compiler->target)) buffer_string(assembly, "\t.seh_endproc\n");
+        if (!ir_target_is_win32(compiler->target) && !(symbol->function->flags & IR_FUNCTION_NAKED))
+            buffer_string(assembly, "\t.seh_endproc\n");
     } else if (!compiler->macos) {
         directive(assembly, "\t.size ", symbol->name, ", .-");
         append_asm_name(assembly, symbol->name);

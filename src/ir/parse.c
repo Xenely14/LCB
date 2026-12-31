@@ -915,6 +915,8 @@ static void parse_function(Parser *parser, uint8_t flags) {
             function->flags |= IR_FUNCTION_INLINE;
         else if (accept_word(parser, "noinline"))
             function->flags |= IR_FUNCTION_NOINLINE;
+        else if (accept_word(parser, "naked"))
+            function->flags |= IR_FUNCTION_NAKED;
         else if (accept_word(parser, "noreturn"))
             function->flags |= IR_FUNCTION_NORETURN;
         else if (accept_word(parser, "dllexport"))

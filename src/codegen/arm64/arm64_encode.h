@@ -5,5 +5,6 @@
 #include "object/object.h"
 
 bool arm64_function_object(Compiler *compiler, Object *object, const IrSymbol *symbol);
+bool arm64_naked(ObjSection *section, const char *text);
 
 #endif

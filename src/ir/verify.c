@@ -278,6 +278,16 @@ static void check_signature(Verifier *verifier, const IrSymbol *symbol) {
         fail(verifier, "a function cannot be both inline and noinline");
     if ((function->flags & IR_FUNCTION_NORETURN) && function->return_type != IR_VOID)
         fail(verifier, "a noreturn function cannot have a result");
+    if (function->flags & IR_FUNCTION_NAKED) {
+        if (symbol->flags & IR_SYMBOL_EXTERN || function->flags & (IR_FUNCTION_INLINE | IR_FUNCTION_ENV) ||
+            function->calling_convention == IR_CONVENTION_FAST)
+            fail(verifier, "naked needs a fixed ABI and cannot use extern, inline or env");
+        const IrBlock *body = function->blocks.data;
+        if (function->blocks.length != 1 || body->instructions.length != 2 ||
+            body->instructions.data[0].opcode != IR_OP_ASM ||
+            body->instructions.data[1].opcode != IR_OP_UNREACHABLE)
+            fail(verifier, "naked needs one asm followed by unreachable");
+    }
 }
 
 /* ---------------- types of local values ---------------- */
@@ -524,6 +534,14 @@ static void check_call(Verifier *verifier, const IrInstruction *instruction) {
 static void check_asm(Verifier *verifier, const IrInstruction *instruction) {
     const IrAsm *inline_asm = &verifier->function->inline_asms.data[instruction->extra];
     uint32_t index, end;
+
+    if (verifier->function->flags & IR_FUNCTION_NAKED) {
+        if (instruction->type != IR_VOID || inline_asm->output || inline_asm->inputs.length ||
+            inline_asm->clobbers.length || !inline_asm->length ||
+            memchr(inline_asm->text, 0, inline_asm->length))
+            fail(verifier, "naked asm needs literal text without operands or clobbers");
+        return;
+    }
 
     if (instruction->type != IR_VOID && !is_scalar(verifier, instruction->type))
         fail(verifier, "asm cannot produce %s", type_name(verifier, instruction->type));

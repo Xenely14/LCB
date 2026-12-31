@@ -248,6 +248,12 @@ target encoder. A template outside that subset produces a diagnostic.
 Emit assembly and use a target assembler for such a module. `tests/run.c`
 can make this fallback explicitly when testing object output.
 
+For a [naked function](IR.md#naked-functions), `generate_naked` in
+`src/compile.c` passes the literal body directly to the target encoder or
+assembly output. This bypasses instruction selection, register allocation
+and frame generation. The normal symbol rules still apply, including Win32
+name decoration. The inliner leaves these calls intact.
+
 The ELF object writer reserves relocation records in the output buffer.
 While writing symbols in local and global order it records the final slot
 for each input symbol. It then fills the reserved records in place. ELF32

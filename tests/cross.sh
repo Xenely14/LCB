@@ -103,6 +103,28 @@ for target in $targets; do
         "$(dirname "$0")/run/odd_wide_division.ir" -o "$dir/$target-divide.exe"
     build/lcb --target "$target" -O1 --link --standalone \
         "$(dirname "$0")/valid/reachable.ir" -o "$dir/$target-reachable.exe"
+    # Read both incoming arguments directly. A generated frame or inlining
+    # the assembly into main would violate the entry/return contract.
+    case $target in
+        x86_32-*) sum='mov eax, [esp+4]; add eax, [esp+8]; ret' ;;
+        x86_64-windows) sum='mov eax, ecx; add eax, edx; ret' ;;
+        x86_64-*) sum='mov eax, edi; add eax, esi; ret' ;;
+        aarch64-*) sum='add w0, w0, w1; ret' ;;
+        riscv64-*) sum='addw a0, a0, a1; ret' ;;
+    esac
+    cat > "$root/naked.ir" <<IR
+fn i32 \$add(i32 %a, i32 %b) naked {
+@entry:
+    asm "$sum" []
+    unreachable
+}
+export fn i32 \$main() {
+@entry:
+    %answer = call i32 \$add(i32 20, i32 22)
+    ret %answer
+}
+IR
+    build/lcb --target "$target" -O1 --link --standalone "$root/naked.ir" -o "$root/naked.exe"
     case $target in
         x86_32-*)
             for test in wide_float wide_moves; do
@@ -186,6 +208,7 @@ run_program() {
 
 for target in "$@"; do
     run_program "$dir/$target/program.exe" "$target"
+    run_program "$dir/$target/naked.exe" "$target naked"
     "$dir/$target-divide.exe"
     for opt in -O0 -O1; do
         for fixture in inline_frame float_pool float_select pointer_arithmetic pointer_data; do

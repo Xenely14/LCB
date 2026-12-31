@@ -143,6 +143,8 @@ static bool encode_asm_statement(Encoder *encoder, AsmText *statement) {
     if (!asm_text_word(statement, name, sizeof name)) return false;
     if (!strcmp(name, "nop")) {
         word = 0xd503201fu;
+    } else if (!strcmp(name, "ret")) {
+        word = 0xd65f03c0u;
     } else if (!strcmp(name, "svc")) {
         if (!asm_text_eat(statement, '#') || !asm_text_number(statement, &value) ||
             value < 0 || value > 65535) return false;
@@ -214,6 +216,11 @@ static bool encode_asm(Encoder *encoder, const char *text) {
     while (asm_text_next(&text, false, &statement))
         if (!encode_asm_statement(encoder, &statement)) return false;
     return true;
+}
+
+bool arm64_naked(ObjSection *section, const char *text) {
+    Encoder encoder = {.text = section};
+    return encode_asm(&encoder, text);
 }
 
 static void encode_windows_probe(Encoder *encoder, uint32_t target) {

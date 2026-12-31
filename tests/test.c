@@ -410,6 +410,8 @@ static void check_target_diagnostics(void) {
         {aligned_slot, IR_TARGET_X86_32_LINUX, "alloca is too large"},
         {aligned_slot, IR_TARGET_AARCH64_LINUX, "alloca is too large"},
         {aligned_slot, IR_TARGET_RISCV64_LINUX, "alloca is too large"},
+        {"fn cc(stdcall) $f() naked {\n@entry:\n asm \"ret\" []\n unreachable\n}\n",
+         IR_TARGET_AARCH64_LINUX, "calling convention of naked"},
         {"type :Byte = opaque { size 1, align 1073741824 }\n"
          "type :Pair = struct { :Byte, :Byte }\n"
          "fn isize $f() {\n@entry:\n ret sizeof [8589934592 x :Pair]\n}\n",
@@ -598,6 +600,41 @@ static void check_function_emission(void) {
     if (module) ir_module_free(module);
 }
 
+/* A return-only naked function must contain exactly the chosen instruction,
+ * including after optimization. Check the ELF section, not just the listing. */
+static void check_naked(void) {
+    static const struct { IrTarget target; unsigned size; const char *code; } cases[] = {
+        {IR_TARGET_X86_64_LINUX, 1, "\xc3"}, {IR_TARGET_X86_32_LINUX, 1, "\xc3"},
+        {IR_TARGET_AARCH64_LINUX, 4, "\xc0\x03\x5f\xd6"},
+        {IR_TARGET_RISCV64_LINUX, 4, "\x67\x80\x00\x00"},
+    };
+    const char source[] = "export fn i32 $leaf(i32 %arg) naked {\n@entry:\n asm \"ret\" []\n unreachable\n}\n";
+    IrError error = {0};
+    IrModule *module = ir_parse(source, sizeof source - 1, &error);
+    if (!module || !ir_verify(module, &error)) abort();
+    for (unsigned opt = 0; opt <= 1; opt++) {
+        if (opt && !ir_optimize(module, &error)) abort();
+        for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+            IrTarget target = cases[i].target;
+            Arena arena = {0};
+            Object object;
+            object_init(&object, &arena);
+            size_t length;
+            char *bytes = ir_compile_object(module, target, &length, &error);
+            if (!bytes || elf_read(&object, target, bytes, length, OBJECT_FULL) ||
+                !object.sections.length || object.sections.data[0].data.length != cases[i].size ||
+                memcmp(object.sections.data[0].data.data, cases[i].code, cases[i].size)) {
+                fprintf(stderr, "%s: unexpected naked body at -O%u\n", ir_target_name(target), opt);
+                failures++;
+            }
+            free(bytes);
+            object_free(&object);
+            arena_free(&arena);
+        }
+    }
+    ir_module_free(module);
+}
+
 static void check_atomic_api(void) {
     IrModule *module = ir_module_new();
     IrError error;
@@ -745,6 +782,7 @@ int main(int argc, char **argv) {
     check_loop_inlining();
     check_exit_phis();
     check_function_emission();
+    check_naked();
     check_atomic_api();
     check_target_diagnostics();
     for (index = 0; index < count; index++) check_error(&error_cases[index], index);
