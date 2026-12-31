@@ -390,6 +390,14 @@ static void test_bool(Lowering *lowering, IrOperand operand) {
     lower_emit(lowering, X86_TEST, 1, mir_reg(x86_value(lowering, operand, IR_I1)), mir_immediate(1));
 }
 
+static void emit_float_binary(Lowering *lowering, const IrInstruction *instruction, int opcode,
+                              uint32_t left, uint32_t right) {
+    uint32_t result = lower_new_reg(lowering, MIR_FLOAT);
+    lower_copy(lowering, result, left);
+    lower_emit(lowering, opcode, instruction->type == IR_F32 ? 4 : 8, mir_reg(result), mir_reg(right));
+    set_result(lowering, instruction, result);
+}
+
 static void lower_select(Lowering *lowering, const IrInstruction *instruction,
                          const IrInstruction *comparison) {
     bool is_float = ir_type_is_float(instruction->type);
@@ -397,6 +405,18 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction,
         is_float ? (instruction->type == IR_F32 ? 4 : 8) : lower_width(lowering, instruction->type);
     uint32_t if_true = x86_value(lowering, instruction->second, instruction->type),
              if_false = x86_value(lowering, instruction->third, instruction->type);
+    /* MIN/MAX choose their second operand for equal values (including +/-0)
+     * and unordered inputs. Only strict comparisons agree in both cases. */
+    if (comparison && comparison->type == instruction->type &&
+        (comparison->opcode == IR_OP_FLT || comparison->opcode == IR_OP_FGT)) {
+        bool direct = comparison->first == instruction->second && comparison->second == instruction->third;
+        bool reverse = comparison->first == instruction->third && comparison->second == instruction->second;
+        if (direct || reverse) {
+            bool minimum = (comparison->opcode == IR_OP_FLT) == direct;
+            emit_float_binary(lowering, instruction, minimum ? X86_FMIN : X86_FMAX, if_true, if_false);
+            return;
+        }
+    }
     uint32_t result = lower_new_reg(lowering, MIR_INT);
     int condition = COND_NE;
 
@@ -424,11 +444,7 @@ static void lower_select(Lowering *lowering, const IrInstruction *instruction,
 static void lower_float_binary(Lowering *lowering, const IrInstruction *instruction, int opcode) {
     uint32_t left = x86_value(lowering, instruction->first, instruction->type),
              right = x86_value(lowering, instruction->second, instruction->type);
-    uint32_t result = lower_new_reg(lowering, MIR_FLOAT);
-    lower_copy(lowering, result, left);
-    lower_emit(lowering, opcode, instruction->type == IR_F32 ? 4 : 8, mir_reg(result),
-             mir_reg(right));
-    set_result(lowering, instruction, result);
+    emit_float_binary(lowering, instruction, opcode, left, right);
 }
 
 static void lower_negate(Lowering *lowering, const IrInstruction *instruction) {

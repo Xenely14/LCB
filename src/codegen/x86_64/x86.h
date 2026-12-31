@@ -72,6 +72,8 @@ enum {
     X86_FSUB,
     X86_FMUL,
     X86_FDIV,
+    X86_FMIN,
+    X86_FMAX,
     X86_UCOMI,
     X86_CVTSS2SD,
     X86_CVTSD2SS,

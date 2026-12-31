@@ -255,9 +255,7 @@ static int condition_code(const MirInstruction *instruction) { return instructio
 
 /* ---------------- float (SSE2 scalar) ---------------- */
 
-/* A mandatory prefix (66/F2/F3, or none) plus a two-byte 0F opcode: FADD/FSUB/FMUL/
- * FDIV/FMOV/UCOMI/CVTSS2SD/CVTSD2SS/FCOPY all share this shape, differing only in
- * prefix byte and opcode. reg_xmm is already the raw 0..15 xmm number. */
+/* Optional prefix and a two-byte 0F opcode. reg_xmm is the raw 0..15 xmm number. */
 static void encode_float_rr(Encoder *e, uint8_t mandatory_prefix, uint8_t opcode2, int reg_xmm,
                             MirOperand rm) {
     if (mandatory_prefix) u8(e, mandatory_prefix);
@@ -269,10 +267,9 @@ static void encode_float(Encoder *e, const MirInstruction *instruction) {
     bool single = instruction->width == 4;
     MirOperand dst = resolved(e, instruction->operands[0]), src = resolved(e, instruction->operands[1]);
     switch (opcode) {
-    case X86_FADD: case X86_FSUB: case X86_FMUL: case X86_FDIV: {
-        static const uint8_t op[] = {0x58, 0x5c, 0x59, 0x5e};
-        int which = opcode == X86_FADD ? 0 : opcode == X86_FSUB ? 1 : opcode == X86_FMUL ? 2 : 3;
-        encode_float_rr(e, (uint8_t)(single ? 0xf3 : 0xf2), op[which], xmm_of(dst.reg), src);
+    case X86_FADD: case X86_FSUB: case X86_FMUL: case X86_FDIV: case X86_FMIN: case X86_FMAX: {
+        static const uint8_t op[] = {0x58, 0x5c, 0x59, 0x5e, 0x5d, 0x5f};
+        encode_float_rr(e, (uint8_t)(single ? 0xf3 : 0xf2), op[opcode - X86_FADD], xmm_of(dst.reg), src);
         return;
     }
     case X86_UCOMI:
@@ -528,7 +525,7 @@ static bool encode_instruction(Encoder *e, const MirInstruction *instruction) {
         u32(e, opcode == X86_TLSBASE ? 0 : 88);
         return true;
     case X86_FMOV: case X86_MOVUPS: case X86_FCOPY: case X86_FADD: case X86_FSUB: case X86_FMUL: case X86_FDIV:
-    case X86_UCOMI: case X86_CVTSS2SD: case X86_CVTSD2SS:
+    case X86_FMIN: case X86_FMAX: case X86_UCOMI: case X86_CVTSS2SD: case X86_CVTSD2SS:
         encode_float(e, instruction);
         return true;
     case X86_CVTSI2SS: case X86_CVTSI2SD: case X86_CVTTSS2SI: case X86_CVTTSD2SI:
