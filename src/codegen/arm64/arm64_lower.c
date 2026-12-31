@@ -9,8 +9,6 @@
  * SIGN extend to the full computation width first. */
 enum { EXT_RAW, EXT_ZERO, EXT_SIGN };
 
-/* ---------------- instructions and registers ---------------- */
-
 /* ---------------- symbol and pool addresses ---------------- */
 
 /* ADRP supplies the page. A plain address adds the byte offset, while a
@@ -94,6 +92,12 @@ uint32_t arm64_value(Lowering *lowering, IrOperand operand, IrType type) {
     if (ir_type_is_float(type)) {
         uint32_t size = type == IR_F32 ? 4 : 8;
         double number = ir_constant(lowering->compiler->module, operand)->float_value;
+        memcpy(&value, &number, sizeof value); /* Keep -0.0 in the pool. */
+        if (!value) {
+            uint32_t reg = lower_new_reg(lowering, MIR_FLOAT);
+            lower_emit(lowering, ARM64_FZERO, 8, mir_reg(reg), (MirOperand){0});
+            return reg;
+        }
         return literal(lowering, pool_float(lowering->compiler, number, size), 0, type);
     }
     if (integer_constant(lowering->compiler, operand, &value)) return arm64_number(lowering, value);

@@ -81,6 +81,7 @@ static const MirOpcodeInfo opcode_table[ARM64_OPCOUNT] = {
     [ARM64_CINC] = {"cinc {0}, {1}, {c}", "du", false},
     [ARM64_FCOPY] = {"fmov {0}, {1}", "du", true},
     [ARM64_FMOV] = {"fmov {0}, {1}", "du", false},
+    [ARM64_FZERO] = {"fmov {0}, xzr", "d-", false},
     [ARM64_FADD] = {"fadd {0}, {l}, {1}", "mu", false},
     [ARM64_FSUB] = {"fsub {0}, {l}, {1}", "mu", false},
     [ARM64_FMUL] = {"fmul {0}, {l}, {1}", "mu", false},
@@ -122,13 +123,8 @@ static const MirOpcodeInfo opcode_table[ARM64_OPCOUNT] = {
 static const uint8_t integer_order[MIR_CLASS_SIZE] = {
     X9,  X10, X11, X12, X13, X14, X15, X0,  X1,  X2,  X3,  X4,  X5,  X6,  X7,  X8,
     X16, X17, X18, X19, X20, X21, X22, X23, X24, X25, X26, X27, X28, FP,  LR,  SP};
-/* v16..v31 (plain temporaries) first, then v0..v7 (the argument/result
- * registers, still fine as scratch between calls since they are
- * caller-saved like v16..v31), then v8..v15 last since find_saved can ask
- * for one of those to be saved around a call. All 32 are allocatable (see
- * arm64.h): unlike the integer file there is no scratch register of its own
- * to reserve a slot for here, since a float constant is loaded from the
- * pool (float_constant, arm64_lower.c) rather than built in a register. */
+/* Use temporaries first, then argument registers, then callee-saved v8..v15.
+ * Loading a constant needs no reserved floating-point scratch register. */
 static const uint8_t float_order[MIR_CLASS_SIZE] = {
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15};

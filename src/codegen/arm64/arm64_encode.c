@@ -401,6 +401,7 @@ static bool encode_instruction(Encoder *encoder, const MirInstruction *instructi
     case ARM64_CINC: word = 0x1a800400 | wide | second << 16 | (condition ^ 1) << 12 | registers; break;
     case ARM64_FCSEL: word = 0x1e200c00 | double_precision | left << 16 | condition << 12 | registers; break;
     case ARM64_FCOPY: word = 0x1e204000 | double_precision | registers; break;
+    case ARM64_FZERO: word = 0x9e6703e0 | first; break;
     case ARM64_FMOV:
         word = (dest->reg >= MIR_FIRST_FLOAT ? 0x1e270000 : 0x1e260000) | wide | double_precision | registers;
         break;

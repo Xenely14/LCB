@@ -162,17 +162,10 @@ enum {
     ARM64_CSET,
     ARM64_CSEL, /* the extra input supplies the false value when present */
     ARM64_CINC,
-    /* Floating point: scalar single (s, width 4) or double (d, width 8)
-     * precision, chosen the same way an integer instruction's w/x is, by
-     * operands[0]/operands[1]'s own width. ARM64_FCOPY (register to
-     * register, a candidate for coalescing) and ARM64_FMOV (also
-     * register to register, but crossing between the integer and the
-     * float file for IR_OP_BITCAST, never a coalescing candidate since
-     * the two sides are different classes) print the same "fmov", which
-     * works for both directions on real hardware; they stay two opcodes
-     * only so is_copy can tell them apart. */
-    ARM64_FCOPY,
-    ARM64_FMOV,
+    /* Only copies within the same register class can be coalesced. */
+    ARM64_FCOPY, /* s to s or d to d */
+    ARM64_FMOV,  /* bitcast between integer and floating registers */
+    ARM64_FZERO, /* fmov dN, xzr clears both dN and sN */
     ARM64_FADD,
     ARM64_FSUB,
     ARM64_FMUL,

@@ -188,7 +188,7 @@ for target in "$@"; do
     run_program "$dir/$target/program.exe" "$target"
     "$dir/$target-divide.exe"
     for opt in -O0 -O1; do
-        for fixture in inline_frame float_select pointer_arithmetic pointer_data; do
+        for fixture in inline_frame float_pool float_select pointer_arithmetic pointer_data; do
             build/lcb --target "$target" "$opt" --link --standalone \
                 "$(dirname "$0")/run/$fixture.ir" -o "$dir/$target-$fixture.exe"
             "$dir/$target-$fixture.exe"
