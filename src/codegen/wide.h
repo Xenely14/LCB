@@ -18,6 +18,14 @@ static inline uint32_t wide_immediate(Lowering *lowering, int opcode, uint32_t l
     return lowering->ops->binary(lowering, opcode, lowering->word_size, left, mir_immediate(value));
 }
 
+static inline uint32_t word_remainder(Lowering *lowering, uint32_t numerator, uint32_t divisor, uint32_t quotient) {
+    const LowerOps *ops = lowering->ops;
+    if (ops->msub)
+        return ops->binary(lowering, ops->msub, lowering->word_size, quotient, mir_reg_pair(divisor, numerator));
+    uint32_t product = wide_binary_reg(lowering, ops->mul, quotient, divisor);
+    return wide_binary_reg(lowering, ops->sub, numerator, product);
+}
+
 WideReg wide_value(Lowering *lowering, IrOperand operand);
 void wide_move_phi(Lowering *lowering, IrOperand result, IrOperand input);
 WideReg wide_bitwise(Lowering *lowering, int opcode, WideReg left, WideReg right);

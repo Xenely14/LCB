@@ -96,8 +96,8 @@ typedef struct LowerOps {
     void (*divide_scalar)(Lowering *, const IrInstruction *, Division);
     void (*divide_words)(Lowering *, const IrInstruction *, uint32_t bits, Division);
     WideDivision (*divide_pair)(Lowering *, WideReg, WideReg, Division);
-    /* One-word hardware division on AArch64 and RV64. */
-    int udiv;
+    /* One-word hardware division on AArch64 and RV64, optional multiply-subtract. */
+    int udiv, msub;
     void (*branch_zero)(Lowering *, uint32_t, uint32_t, uint32_t);
     /* MIR_NO_REG as the adjacent word requests a plain shift. */
     uint32_t (*shift_word)(Lowering *, int, uint32_t, uint32_t, MirOperand);

@@ -183,9 +183,14 @@ static bool divide_constant(Lowering *lowering, const IrInstruction *instruction
         quotient = reciprocal_quotient(lowering, dividend, divisor, bits, shift, outputs.is_signed);
     }
     if (outputs.remainder) {
-        uint32_t multiple = power ? wide_immediate(lowering, ops->shl, quotient, shift)
-                                  : wide_binary_reg(lowering, ops->mul, quotient, ops->word(lowering, divisor));
-        set_result(lowering, outputs.remainder, wide_binary_reg(lowering, ops->sub, dividend, multiple));
+        uint32_t remainder;
+        if (power) {
+            uint32_t multiple = wide_immediate(lowering, ops->shl, quotient, shift);
+            remainder = wide_binary_reg(lowering, ops->sub, dividend, multiple);
+        } else {
+            remainder = word_remainder(lowering, dividend, ops->word(lowering, divisor), quotient);
+        }
+        set_result(lowering, outputs.remainder, remainder);
     }
     if (outputs.quotient) {
         if (negative) quotient = wide_binary_reg(lowering, ops->sub, ops->word(lowering, 0), quotient);

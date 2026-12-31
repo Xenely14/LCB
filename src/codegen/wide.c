@@ -204,12 +204,6 @@ void lower_wide_division(Lowering *lowering, const IrInstruction *instruction, u
     }
 }
 
-static uint32_t word_remainder(Lowering *lowering, uint32_t numerator, uint32_t divisor, uint32_t quotient) {
-    const LowerOps *ops = lowering->ops;
-    uint32_t product = wide_binary_reg(lowering, ops->mul, quotient, divisor);
-    return wide_binary_reg(lowering, ops->sub, numerator, product);
-}
-
 /* AArch64 and RV64 divide one word by one word. Consume the high word
  * first if the divisor fits. When there is no carry into the low word,
  * another hardware divide finishes the operation. */

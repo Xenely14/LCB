@@ -94,7 +94,7 @@ const LowerOps arm64_ops = {
     .flag_value = arm64_flag_value, .overflow = ARM64_VS, .carry = ARM64_CS, .borrow = ARM64_CC,
     .move_phi = wide_move_phi, .divide_scalar = lower_divide, .divide_words = lower_wide_division,
     .divide_pair = wide_divide_words,
-    .sub = ARM64_SUB, .udiv = ARM64_UDIV, .branch_zero = branch_zero,
+    .sub = ARM64_SUB, .udiv = ARM64_UDIV, .msub = ARM64_MSUB, .branch_zero = branch_zero,
     .shift_word = wide_shift_word, .select_bit = select_bit,
     .address = wide_address, .load = ARM64_LDR, .store = ARM64_STR,
     .test_word = test_word, .order = compare_order,
