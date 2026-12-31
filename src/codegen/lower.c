@@ -284,12 +284,11 @@ static void sink_frame_addresses(MirFunction *fn, int lea) {
 void lower_blocks(Lowering *lowering, const uint32_t *loop_ends,
                   LowerInstruction lower_instruction, CombineInstructions combine) {
     const IrFunction *function = lowering->function;
-    uint32_t prologue = lowering->block, loop_end = 0;
+    uint32_t prologue = lowering->block;
     bool entry_runs_once = ir_entry_runs_once(function);
     for (uint32_t block = 0; block < function->blocks.length; block++) {
         if (lowering->compiler->failed) return;
-        if (loop_ends && loop_ends[block] > loop_end) loop_end = loop_ends[block];
-        lowering->in_loop = block < loop_end;
+        lowering->in_loop = loop_ends && block < loop_ends[block];
         lowering->block = lowering->block_starts[block] = lower_new_block(lowering);
         const IrBlock *body = &function->blocks.data[block];
         uint32_t count = body->instructions.length;

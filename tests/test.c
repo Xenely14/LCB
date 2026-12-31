@@ -523,6 +523,30 @@ static void check_load_reuse(void) {
     if (module) ir_module_free(module);
 }
 
+static void check_loop_inlining(void) {
+    Buffer source = {0};
+    IrError error = {0};
+    buffer_string(&source, "extern fn $step()\n");
+    for (unsigned i = 0; i < 3; i++) {
+        buffer_printf(&source, "fn $helper%u() {\n@entry:\n", i);
+        for (unsigned j = 0; j < 600; j++) buffer_string(&source, "  call $step()\n");
+        buffer_string(&source, "  ret\n}\n");
+    }
+    buffer_string(&source,
+        "export fn $run(i1 %again) {\n@entry:\n  call $helper0()\n  jmp @loop\n"
+        "@loop:\n  call $helper1()\n  call $helper2()\n  jmp @back\n"
+        "@back:\n  br %again, @loop, @done\n@done:\n  ret\n}\n");
+    IrModule *module = ir_parse(source.data, source.length, &error);
+    if (!module || !ir_verify(module, &error) || !ir_optimize(module, &error) || !ir_verify(module, &error) ||
+        (ir_named_symbol(module, "helper0")->flags & IR_SYMBOL_EXTERN) ||
+        !((ir_named_symbol(module, "helper1")->flags ^ ir_named_symbol(module, "helper2")->flags) & IR_SYMBOL_EXTERN)) {
+        fprintf(stderr, "expected only one large loop call to be inlined. %s\n", error.message);
+        failures++;
+    }
+    if (module) ir_module_free(module);
+    free(source.data);
+}
+
 static void check_exit_phis(void) {
     const char source[] =
         "export fn i32 $choose(i1 %flag) {\n@entry:\n  br %flag, @a, @b\n"
@@ -718,6 +742,7 @@ int main(int argc, char **argv) {
     check_coff_relocations();
     check_folding();
     check_load_reuse();
+    check_loop_inlining();
     check_exit_phis();
     check_function_emission();
     check_atomic_api();

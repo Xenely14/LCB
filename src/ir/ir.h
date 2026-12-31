@@ -611,6 +611,8 @@ static inline IrInstruction *ir_terminator(const IrBlock *block) {
 
 /* A branch back to the entry can execute its instructions again. */
 bool ir_entry_runs_once(const IrFunction *function);
+/* A block may be in a loop when block < ends[block]. */
+uint32_t *ir_loop_ends(const IrFunction *function, Arena *arena);
 
 /* The operands that an instruction reads: index 0, 1, ... until NULL.
  * Unused places hold IR_NONE. */

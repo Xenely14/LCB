@@ -8,11 +8,12 @@
 
 #include "optimize.h"
 
-/* Keep large single-use bodies out of the caller's register allocation. */
-enum { INLINE_SIZE_LIMIT = 24, INLINE_ONCE_LIMIT = 256 };
+enum { INLINE_SIZE_LIMIT = 24, INLINE_ONCE_LIMIT = 256, INLINE_LOOP_BUDGET = 1024 };
 
 typedef struct {
     uint32_t calls;       /* direct calls in the original module */
+    uint32_t caller, call_block; /* only used for a single call site */
+    uint32_t *loop_ends, loop_cost;
     uint32_t size;        /* expanded instruction count, capped above the limit */
     uint32_t parameters;  /* copies at entry, including the closure environment */
     uint32_t returns;     /* returns with a value, before expanding any calls */
@@ -30,6 +31,7 @@ typedef struct {
     uint32_t order_length;
     uint32_t *pending;    /* functions not yet assigned to a component */
     bool interposable_exports;
+    Arena *arena;
 } CallGraph;
 
 /* A direct call has a known body only when the linker binds it locally. */
@@ -79,6 +81,8 @@ static void build_order(CallGraph *graph, Frame *stack, uint32_t start) {
             uint32_t index = (uint32_t)(callee - graph->module->symbols.data);
             InlineInfo *target = &graph->info[index];
             target->calls++;
+            target->caller = frame->symbol;
+            target->call_block = frame->next_block;
             if (!target->visit) stack[depth++] = (Frame){.symbol = index};
             else if (target == info) info->recursive = true;
             else if (target->low && target->visit < info->low) info->low = target->visit;
@@ -151,12 +155,27 @@ static void summarize_function(CallGraph *graph, uint32_t symbol_index, IrError 
                 const IrSymbol *reference = ir_symbol_operand(graph->module, *operand);
                 if (reference) graph->info[reference - graph->module->symbols.data].expand = true;
             }
-            info->size = size > INLINE_ONCE_LIMIT ? INLINE_ONCE_LIMIT + 1 : (uint32_t)size;
+            info->size = size > INLINE_LOOP_BUDGET ? INLINE_LOOP_BUDGET + 1 : (uint32_t)size;
         }
     }
-    info->eligible = !blocked && !(function->flags & IR_FUNCTION_NOINLINE) &&
-                     ((function->flags & IR_FUNCTION_INLINE) || info->size <= INLINE_SIZE_LIMIT ||
-                      (info->size <= INLINE_ONCE_LIMIT && !ir_symbol_exported(symbol) && info->calls == 1));
+    if (blocked || (function->flags & IR_FUNCTION_NOINLINE)) return;
+    info->eligible = (function->flags & IR_FUNCTION_INLINE) || info->size <= INLINE_SIZE_LIMIT;
+    if (info->eligible || ir_symbol_exported(symbol) || info->calls != 1) return;
+    if (info->size <= INLINE_ONCE_LIMIT) {
+        info->eligible = true;
+        return;
+    }
+
+    /* A loop can pay for a larger single-use body. Charge the caller's
+     * existing locals too, to bound the extra register allocation work. */
+    InlineInfo *caller = &graph->info[info->caller];
+    const IrFunction *body = graph->module->symbols.data[info->caller].function;
+    if ((uint64_t)body->locals.length + caller->loop_cost + info->size > INLINE_LOOP_BUDGET) return;
+    if (!caller->loop_ends) caller->loop_ends = ir_loop_ends(body, graph->arena);
+    if (info->call_block < caller->loop_ends[info->call_block]) {
+        caller->loop_cost += info->size;
+        info->eligible = true;
+    }
 }
 
 /* ---------------- copying a callee's body into a call site ---------------- */
@@ -367,8 +386,8 @@ static void inline_calls(const CallGraph *graph, IrFunction *function) {
 }
 
 void ir_inline(IrModule *module, const bool *roots, bool interposable_exports, IrError *error) {
-    CallGraph graph = {.module = module, .interposable_exports = interposable_exports};
     Arena scratch = {0};
+    CallGraph graph = {.module = module, .interposable_exports = interposable_exports, .arena = &scratch};
     uint32_t count = module->symbols.length, index;
     Frame *stack = arena_alloc(&scratch, (size_t)count * sizeof *stack);
 

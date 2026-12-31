@@ -322,6 +322,23 @@ bool ir_opcode_may_ignore_result(int opcode) {
            (opcode >= IR_OP_ATOMIC_ADD && opcode <= IR_OP_CMPXCHG);
 }
 
+/* Mark the layout interval spanned by each backwards edge. This only guides
+ * cost estimates. A jump can span blocks outside the actual loop. */
+uint32_t *ir_loop_ends(const IrFunction *function, Arena *arena) {
+    uint32_t block, edge;
+    uint32_t *ends = arena_alloc(arena, (size_t)function->blocks.length * sizeof *ends);
+    for (block = 0; block < function->blocks.length; block++) {
+        const IrInstruction *end = ir_terminator(&function->blocks.data[block]);
+        for (edge = 0; edge < ir_successor_count(end); edge++) {
+            uint32_t target = ir_successor(function, end, edge);
+            if (target <= block) ends[target] = block + 1;
+        }
+    }
+    for (block = 1; block < function->blocks.length; block++)
+        if (ends[block] < ends[block - 1]) ends[block] = ends[block - 1];
+    return ends;
+}
+
 bool ir_entry_runs_once(const IrFunction *function) {
     uint32_t block_index, successor_index;
     for (block_index = 0; block_index < function->blocks.length; block_index++) {

@@ -788,9 +788,9 @@ static void lower_instruction(Lowering *lowering, const IrInstruction *instructi
     case IR_OP_ALLOCA: lower_alloca(lowering, instruction, in_entry, allocate_dynamic); break;
     case IR_OP_LOAD: case IR_OP_STORE: {
         IrOperand ptr = instruction->opcode == IR_OP_LOAD ? instruction->first : instruction->second;
-        /* In a loop the address itself may be cached. Elsewhere ADRP + LDR
-         * suffices for a local pointer aligned to the scaled relocation. */
-        if (instruction->opcode == IR_OP_LOAD && instruction->type == IR_PTR && !lowering->in_loop) {
+        /* ADRP + LDR avoids keeping a global address live across loop calls.
+         * The scaled relocation needs natural pointer alignment. */
+        if (instruction->opcode == IR_OP_LOAD && instruction->type == IR_PTR) {
             Compiler *compiler = lowering->compiler;
             const IrSymbol *s = ir_symbol_operand(compiler->module, ptr);
             if (s && s->kind == IR_SYMBOL_DATA && !s->flags && s->type == IR_PTR &&
@@ -884,25 +884,10 @@ static uint32_t combine_instructions(Lowering *lowering, uint32_t block_index,
 
 /* ---------------- function ---------------- */
 
-/* Mark the layout interval spanned by each backwards edge. This only guides
- * caching, so it is safe to include blocks outside the actual loop body. */
-static uint32_t *loop_ends(const IrFunction *function, Arena *arena) {
-    uint32_t block, edge;
-    uint32_t *ends = arena_alloc(arena, (size_t)function->blocks.length * sizeof *ends);
-    for (block = 0; block < function->blocks.length; block++) {
-        const IrInstruction *end = ir_terminator(&function->blocks.data[block]);
-        for (edge = 0; edge < ir_successor_count(end); edge++) {
-            uint32_t target = ir_successor(function, end, edge);
-            if (target <= block) ends[target] = block + 1;
-        }
-    }
-    return ends;
-}
-
 void arm64_lower(Compiler *compiler, const IrSymbol *symbol, MirFunction *machine) {
     Lowering lowering;
     lower_init(&lowering, compiler, symbol, machine, &arm64_ops);
     lower_count_locals(&lowering, COUNT_USES);
     arm64_entry(&lowering);
-    lower_blocks(&lowering, loop_ends(symbol->function, &machine->arena), lower_instruction, combine_instructions);
+    lower_blocks(&lowering, ir_loop_ends(symbol->function, &machine->arena), lower_instruction, combine_instructions);
 }

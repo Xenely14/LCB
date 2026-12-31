@@ -51,8 +51,11 @@ its helpers `cfg.c`, `ssa.c`, `fold.c`, `inline.c`, `licm.c`, `gvn.c`):
   joins invalidate that version. A load can also reuse the local value of
   the last ordinary store in its block at the same address and type.
 - Automatic inlining counts the expanded body. The limit is 24 instructions,
-  or 256 for a private function called once. Explicit `inline` bypasses
-  the size limits. Recursive calls stay out of line.
+  or 256 for a private function with one direct call. For such calls inside
+  the span of a backward edge, larger bodies share a budget per caller.
+  Their expanded instruction count plus the caller's original local count
+  must fit within 1,024. Explicit `inline` bypasses the size limits.
+  Recursive calls stay out of line.
 - ABI classification uses the original IR type. On x86-64 System V, wide integers occupy two integer registers or one 16-byte-aligned stack slot.
 
 The inliner appends each callee's locals as a contiguous range. A single
